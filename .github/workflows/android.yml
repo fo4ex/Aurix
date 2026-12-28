@@ -11,40 +11,52 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Java
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Setup Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> $GITHUB_PATH
+          yes | sdkmanager --licenses || true
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0" \
+            "ndk;27.2.12479018"
 
-      - name: Install Android NDK
-        run: sdkmanager "ndk;27.2.12479018"
-
-      - name: Set up Rust
+      - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android, armv7-linux-androideabi
 
-      - name: Set up Gradle
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Extract AURIX
+      - name: Extract project
         run: |
           unzip -q AURIX-source-configured.zip -d extracted
+          test -f extracted/AURIX/Cargo.toml
+          test -f extracted/AURIX/android/app/build.gradle.kts
 
       - name: Build Rust libraries
         working-directory: extracted/AURIX
         run: |
           export NDK="$ANDROID_HOME/ndk/27.2.12479018"
           export TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+
+          export CC_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android26-clang"
+          export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
+          export CC_armv7_linux_androideabi="$TOOLCHAIN/armv7a-linux-androideabi26-clang"
+          export AR_armv7_linux_androideabi="$TOOLCHAIN/llvm-ar"
 
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android26-clang"
           export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$TOOLCHAIN/armv7a-linux-androideabi26-clang"
@@ -60,10 +72,12 @@ jobs:
 
       - name: Build APK
         working-directory: extracted/AURIX/android
-        run: gradle clean assembleRelease --no-daemon
+        run: gradle --no-daemon clean assembleRelease
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: AURIX-APK
           path: extracted/AURIX/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 14
