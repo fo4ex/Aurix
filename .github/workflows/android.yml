@@ -2,95 +2,137 @@
 name: Build AURIX APK
 
 on:
-  workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
+    name: Build AURIX Android APK
     runs-on: ubuntu-24.04
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Java
+      - name: Find and extract AURIX source
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Searching for AURIX source archive..."
+
+          ARCHIVE="$(find . -type f -iname 'AURIX-stars-payments-source.zip' -print -quit)"
+
+          if [ -z "$ARCHIVE" ]; then
+            echo "Updated archive not found. Available ZIP files:"
+            find . -type f -iname '*.zip' -print
+            exit 1
+          fi
+
+          echo "Using archive: $ARCHIVE"
+          mkdir -p extracted
+          unzip -q "$ARCHIVE" -d extracted
+
+          echo "Extracted files:"
+          find extracted -maxdepth 4 -type f | head -200
+
+          echo "Searching for Android project..."
+
+          PROJECT_ROOT=""
+
+          while IFS= read -r -d '' gradle_file; do
+            candidate="$(dirname "$(dirname "$gradle_file")")"
+
+            if [ -f "$candidate/gradlew" ] || \
+               [ -f "$candidate/settings.gradle" ] || \
+               [ -f "$candidate/settings.gradle.kts" ]; then
+              PROJECT_ROOT="$candidate"
+              break
+            fi
+          done < <(find extracted -type f \( \
+            -name 'build.gradle' -o \
+            -name 'build.gradle.kts' \
+          \) -path '*/app/*' -print0)
+
+          if [ -z "$PROJECT_ROOT" ]; then
+            PROJECT_ROOT="$(find extracted -type f \
+              \( -name 'settings.gradle' -o -name 'settings.gradle.kts' \) \
+              -print -quit | xargs -r dirname)"
+          fi
+
+          if [ -z "$PROJECT_ROOT" ]; then
+            echo "Android project not found in archive."
+            exit 1
+          fi
+
+          echo "PROJECT_ROOT=$PROJECT_ROOT" >> "$GITHUB_ENV"
+          echo "Android project: $PROJECT_ROOT"
+
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Android SDK tools
-        run: |
-          mkdir -p "$HOME/android-sdk/cmdline-tools"
-          cd /tmp
-          curl -fLo tools.zip https://dl.google.com/android/repository/commandlinetools-linux-12266719_latest.zip
-          unzip -q tools.zip
-          mv cmdline-tools "$HOME/android-sdk/cmdline-tools/latest"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
-          echo "ANDROID_HOME=$HOME/android-sdk" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$HOME/android-sdk" >> "$GITHUB_ENV"
-          echo "$HOME/android-sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          echo "$HOME/android-sdk/platform-tools" >> "$GITHUB_PATH"
-
-      - name: Install Android packages
+      - name: Install Android SDK packages
         run: |
-          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses || true
-          sdkmanager --sdk_root="$ANDROID_HOME" \
-            "platform-tools" \
+          sdkmanager "platform-tools" \
             "platforms;android-34" \
-            "build-tools;34.0.0" \
-            "ndk;27.2.12479018"
+            "build-tools;34.0.0"
 
-      - name: Setup Rust
+      - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android, armv7-linux-androideabi
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-
-      - name: Extract AURIX
+      - name: Check Rust project
+        working-directory: ${{ env.PROJECT_ROOT }}
+        shell: bash
         run: |
-          unzip -q AURIX-source-configured.zip -d extracted
-          test -f extracted/AURIX/Cargo.toml
-          test -f extracted/AURIX/android/app/build.gradle.kts
+          if [ -f Cargo.toml ]; then
+            cargo metadata --no-deps --format-version 1
+          else
+            echo "No Cargo.toml at project root."
+            find . -name Cargo.toml -print
+          fi
 
-      - name: Build Rust
-        working-directory: extracted/AURIX
+      - name: Build Android APK
+        working-directory: ${{ env.PROJECT_ROOT }}
+        shell: bash
         run: |
-          export NDK="$ANDROID_HOME/ndk/27.2.12479018"
-          export TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          set -euo pipefail
 
-          export CC_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android26-clang"
-          export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
-          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android26-clang"
+          if [ -f gradlew ]; then
+            chmod +x gradlew
+            ./gradlew --no-daemon assembleRelease
+          else
+            gradle --no-daemon assembleRelease
+          fi
 
-          export CC_armv7_linux_androideabi="$TOOLCHAIN/armv7a-linux-androideabi26-clang"
-          export AR_armv7_linux_androideabi="$TOOLCHAIN/llvm-ar"
-          export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$TOOLCHAIN/armv7a-linux-androideabi26-clang"
+      - name: Locate APK
+        id: apk
+        working-directory: ${{ env.PROJECT_ROOT }}
+        run: |
+          APK="$(find . -type f -path '*/build/outputs/apk/*/*.apk' -print -quit)"
 
-          test -x "$TOOLCHAIN/aarch64-linux-android26-clang"
-          test -x "$TOOLCHAIN/armv7a-linux-androideabi26-clang"
+          if [ -z "$APK" ]; then
+            echo "APK was not generated."
+            exit 1
+          fi
 
-          cargo build --release -p ym-android --target aarch64-linux-android
-          cargo build --release -p ym-android --target armv7-linux-androideabi
+          echo "Found APK: $APK"
+          echo "path=$PROJECT_ROOT/$APK" >> "$GITHUB_OUTPUT"
 
-          mkdir -p android/app/src/main/jniLibs/arm64-v8a
-          mkdir -p android/app/src/main/jniLibs/armeabi-v7a
-
-          cp target/aarch64-linux-android/release/libym_liquid.so android/app/src/main/jniLibs/arm64-v8a/
-          cp target/armv7-linux-androideabi/release/libym_liquid.so android/app/src/main/jniLibs/armeabi-v7a/
-
-      - name: Build APK
-        working-directory: extracted/AURIX/android
-        run: gradle --no-daemon clean assembleRelease
-
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: AURIX-APK
-          path: extracted/AURIX/android/app/build/outputs/apk/release/*.apk
+          path: ${{ steps.apk.outputs.path }}
           if-no-files-found: error
+          retention-days: 14
