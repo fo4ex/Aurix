@@ -1,10 +1,9 @@
 
-name: Build AURIX APK
+name: AURIX Android Build
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -12,127 +11,125 @@ permissions:
 
 jobs:
   build:
-    name: Build AURIX Android APK
+    name: Build AURIX APK
     runs-on: ubuntu-24.04
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Find and extract AURIX source
-        shell: bash
+      - name: Install system dependencies
         run: |
-          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y unzip zip curl wget git
 
-          echo "Searching for AURIX source archive..."
-
-          ARCHIVE="$(find . -type f -iname 'AURIX-stars-payments-source.zip' -print -quit)"
-
-          if [ -z "$ARCHIVE" ]; then
-            echo "Updated archive not found. Available ZIP files:"
-            find . -type f -iname '*.zip' -print
-            exit 1
-          fi
-
-          echo "Using archive: $ARCHIVE"
-          mkdir -p extracted
-          unzip -q "$ARCHIVE" -d extracted
-
-          echo "Extracted files:"
-          find extracted -maxdepth 4 -type f | head -200
-
-          echo "Searching for Android project..."
-
-          PROJECT_ROOT=""
-
-          while IFS= read -r -d '' gradle_file; do
-            candidate="$(dirname "$(dirname "$gradle_file")")"
-
-            if [ -f "$candidate/gradlew" ] || \
-               [ -f "$candidate/settings.gradle" ] || \
-               [ -f "$candidate/settings.gradle.kts" ]; then
-              PROJECT_ROOT="$candidate"
-              break
-            fi
-          done < <(find extracted -type f \( \
-            -name 'build.gradle' -o \
-            -name 'build.gradle.kts' \
-          \) -path '*/app/*' -print0)
-
-          if [ -z "$PROJECT_ROOT" ]; then
-            PROJECT_ROOT="$(find extracted -type f \
-              \( -name 'settings.gradle' -o -name 'settings.gradle.kts' \) \
-              -print -quit | xargs -r dirname)"
-          fi
-
-          if [ -z "$PROJECT_ROOT" ]; then
-            echo "Android project not found in archive."
-            exit 1
-          fi
-
-          echo "PROJECT_ROOT=$PROJECT_ROOT" >> "$GITHUB_ENV"
-          echo "Android project: $PROJECT_ROOT"
-
-      - name: Set up Java
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
-      - name: Set up Android SDK
+      - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platform-tools
+            platforms;android-34
+            build-tools;34.0.0
 
-      - name: Install Android SDK packages
+      - name: Accept Android licenses
         run: |
-          sdkmanager "platform-tools" \
-            "platforms;android-34" \
-            "build-tools;34.0.0"
+          yes | sdkmanager --licenses || true
 
-      - name: Set up Rust
+      - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Check Rust project
-        working-directory: ${{ env.PROJECT_ROOT }}
+      - name: Find AURIX archive
+        id: source
         shell: bash
         run: |
-          if [ -f Cargo.toml ]; then
-            cargo metadata --no-deps --format-version 1
-          else
-            echo "No Cargo.toml at project root."
-            find . -name Cargo.toml -print
+          set -euo pipefail
+
+          ARCHIVE="$(find "$GITHUB_WORKSPACE" \
+            -type f -iname 'AURIX-stars-payments-source.zip' \
+            -print -quit)"
+
+          if [ -z "$ARCHIVE" ]; then
+            echo "Updated AURIX ZIP not found."
+            find . -type f -iname '*.zip'
+            exit 1
           fi
 
-      - name: Build Android APK
-        working-directory: ${{ env.PROJECT_ROOT }}
+          echo "archive=$ARCHIVE" >> "$GITHUB_OUTPUT"
+          echo "Found: $ARCHIVE"
+
+      - name: Extract source
+        run: |
+          mkdir -p extracted
+          unzip -q "${{ steps.source.outputs.archive }}" -d extracted
+          find extracted -maxdepth 5 -type f | head -200
+
+      - name: Locate Android project
+        id: project
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          SETTINGS="$(find extracted -type f \
+            \( -name settings.gradle -o -name settings.gradle.kts \) \
+            -print -quit)"
+
+          if [ -z "$SETTINGS" ]; then
+            echo "Android settings.gradle not found."
+            exit 1
+          fi
+
+          ROOT="$(dirname "$SETTINGS")"
+
+          if [ ! -d "$ROOT/app" ]; then
+            echo "Android app module not found."
+            exit 1
+          fi
+
+          echo "root=$ROOT" >> "$GITHUB_OUTPUT"
+          echo "Android root: $ROOT"
+
+      - name: Build APK
+        working-directory: ${{ steps.project.outputs.root }}
         shell: bash
         run: |
           set -euo pipefail
 
           if [ -f gradlew ]; then
             chmod +x gradlew
-            ./gradlew --no-daemon assembleRelease
+            ./gradlew --no-daemon clean assembleRelease
           else
-            gradle --no-daemon assembleRelease
+            gradle --no-daemon clean assembleRelease
           fi
 
-      - name: Locate APK
-        id: apk
-        working-directory: ${{ env.PROJECT_ROOT }}
+      - name: Verify APK
+        id: verify
+        shell: bash
         run: |
-          APK="$(find . -type f -path '*/build/outputs/apk/*/*.apk' -print -quit)"
+          set -euo pipefail
+
+          APK="$(find extracted -type f \
+            -path '*/build/outputs/apk/release/*.apk' \
+            -print -quit)"
 
           if [ -z "$APK" ]; then
-            echo "APK was not generated."
+            echo "Release APK was not generated."
             exit 1
           fi
 
-          echo "Found APK: $APK"
-          echo "path=$PROJECT_ROOT/$APK" >> "$GITHUB_OUTPUT"
+          echo "apk=$APK" >> "$GITHUB_OUTPUT"
+          ls -lh "$APK"
 
-      - name: Upload APK artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: AURIX-APK
-          path: ${{ steps.apk.outputs.path }}
+          path: ${{ steps.verify.outputs.apk }}
           if-no-files-found: error
           retention-days: 14
