@@ -18,57 +18,57 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install system dependencies
+      - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y unzip zip curl wget git
 
       - name: Setup Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
-        with:
-          packages: |
-            platform-tools
-            platforms;android-34
-            build-tools;34.0.0
 
-      - name: Accept Android licenses
+      - name: Install Android packages
         run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0"
+
           yes | sdkmanager --licenses || true
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Find AURIX archive
+      - name: Find source archive
         id: source
         shell: bash
         run: |
           set -euo pipefail
 
-          ARCHIVE="$(find "$GITHUB_WORKSPACE" \
-            -type f -iname 'AURIX-stars-payments-source.zip' \
+          ARCHIVE="$(find . -type f \
+            -iname 'AURIX-stars-payments-source.zip' \
             -print -quit)"
 
           if [ -z "$ARCHIVE" ]; then
-            echo "Updated AURIX ZIP not found."
+            echo "Archive not found."
             find . -type f -iname '*.zip'
             exit 1
           fi
 
           echo "archive=$ARCHIVE" >> "$GITHUB_OUTPUT"
-          echo "Found: $ARCHIVE"
 
       - name: Extract source
         run: |
           mkdir -p extracted
           unzip -q "${{ steps.source.outputs.archive }}" -d extracted
-          find extracted -maxdepth 5 -type f | head -200
 
       - name: Locate Android project
         id: project
@@ -81,21 +81,17 @@ jobs:
             -print -quit)"
 
           if [ -z "$SETTINGS" ]; then
-            echo "Android settings.gradle not found."
+            echo "settings.gradle not found."
+            find extracted -maxdepth 6 -type f | head -200
             exit 1
           fi
 
           ROOT="$(dirname "$SETTINGS")"
 
-          if [ ! -d "$ROOT/app" ]; then
-            echo "Android app module not found."
-            exit 1
-          fi
-
           echo "root=$ROOT" >> "$GITHUB_OUTPUT"
-          echo "Android root: $ROOT"
+          echo "Project: $ROOT"
 
-      - name: Build APK
+      - name: Build Android APK
         working-directory: ${{ steps.project.outputs.root }}
         shell: bash
         run: |
@@ -108,9 +104,8 @@ jobs:
             gradle --no-daemon clean assembleRelease
           fi
 
-      - name: Verify APK
-        id: verify
-        shell: bash
+      - name: Find APK
+        id: apk
         run: |
           set -euo pipefail
 
@@ -119,17 +114,17 @@ jobs:
             -print -quit)"
 
           if [ -z "$APK" ]; then
-            echo "Release APK was not generated."
+            echo "APK not generated."
             exit 1
           fi
 
-          echo "apk=$APK" >> "$GITHUB_OUTPUT"
+          echo "path=$APK" >> "$GITHUB_OUTPUT"
           ls -lh "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: AURIX-APK
-          path: ${{ steps.verify.outputs.apk }}
+          path: ${{ steps.apk.outputs.path }}
           if-no-files-found: error
           retention-days: 14
