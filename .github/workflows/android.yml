@@ -1,4 +1,3 @@
-
 name: AURIX Android Build
 
 on:
@@ -30,16 +29,15 @@ jobs:
           java-version: '17'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
 
       - name: Install Android packages
         run: |
           sdkmanager --install \
-            "platform-tools" \
             "platforms;android-34" \
             "build-tools;34.0.0"
-
-          yes | sdkmanager --licenses || true
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -52,17 +50,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
-          ARCHIVE="$(find . -type f \
-            -iname 'AURIX-stars-payments-source.zip' \
-            -print -quit)"
-
+          ARCHIVE="$(find . -type f -iname 'AURIX-source-fixed.zip' -print -quit)"
           if [ -z "$ARCHIVE" ]; then
-            echo "Archive not found."
+            echo "Archive not found"
             find . -type f -iname '*.zip'
             exit 1
           fi
-
           echo "archive=$ARCHIVE" >> "$GITHUB_OUTPUT"
 
       - name: Extract source
@@ -75,28 +68,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
-          SETTINGS="$(find extracted -type f \
-            \( -name settings.gradle -o -name settings.gradle.kts \) \
-            -print -quit)"
-
+          SETTINGS="$(find extracted -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
           if [ -z "$SETTINGS" ]; then
-            echo "settings.gradle not found."
+            echo "settings.gradle not found"
             find extracted -maxdepth 6 -type f | head -200
             exit 1
           fi
-
           ROOT="$(dirname "$SETTINGS")"
-
           echo "root=$ROOT" >> "$GITHUB_OUTPUT"
-          echo "Project: $ROOT"
 
       - name: Build Android APK
         working-directory: ${{ steps.project.outputs.root }}
         shell: bash
         run: |
           set -euo pipefail
-
           if [ -f gradlew ]; then
             chmod +x gradlew
             ./gradlew --no-daemon clean assembleRelease
@@ -108,18 +93,12 @@ jobs:
         id: apk
         run: |
           set -euo pipefail
-
-          APK="$(find extracted -type f \
-            -path '*/build/outputs/apk/release/*.apk' \
-            -print -quit)"
-
+          APK="$(find extracted -type f -path '*/build/outputs/apk/release/*.apk' -print -quit)"
           if [ -z "$APK" ]; then
-            echo "APK not generated."
+            echo "APK not generated"
             exit 1
           fi
-
           echo "path=$APK" >> "$GITHUB_OUTPUT"
-          ls -lh "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
