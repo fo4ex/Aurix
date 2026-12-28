@@ -1,0 +1,69 @@
+name: Build AURIX APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK
+        run: sdkmanager "ndk;27.2.12479018"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, armv7-linux-androideabi
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Extract AURIX
+        run: |
+          unzip -q AURIX-source-configured.zip -d extracted
+
+      - name: Build Rust libraries
+        working-directory: extracted/AURIX
+        run: |
+          export NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          export TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android26-clang"
+          export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$TOOLCHAIN/armv7a-linux-androideabi26-clang"
+
+          cargo build --release -p ym-android --target aarch64-linux-android
+          cargo build --release -p ym-android --target armv7-linux-androideabi
+
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          mkdir -p android/app/src/main/jniLibs/armeabi-v7a
+
+          cp target/aarch64-linux-android/release/libym_liquid.so android/app/src/main/jniLibs/arm64-v8a/
+          cp target/armv7-linux-androideabi/release/libym_liquid.so android/app/src/main/jniLibs/armeabi-v7a/
+
+      - name: Build APK
+        working-directory: extracted/AURIX/android
+        run: gradle clean assembleRelease --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AURIX-APK
+          path: extracted/AURIX/android/app/build/outputs/apk/release/*.apk
