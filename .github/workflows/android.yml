@@ -1,3 +1,4 @@
+
 name: Build AURIX APK
 
 on:
@@ -26,6 +27,7 @@ jobs:
           curl -fLo tools.zip https://dl.google.com/android/repository/commandlinetools-linux-12266719_latest.zip
           unzip -q tools.zip
           mv cmdline-tools "$HOME/android-sdk/cmdline-tools/latest"
+
           echo "ANDROID_HOME=$HOME/android-sdk" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$HOME/android-sdk" >> "$GITHUB_ENV"
           echo "$HOME/android-sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
@@ -62,8 +64,16 @@ jobs:
           export NDK="$ANDROID_HOME/ndk/27.2.12479018"
           export TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
 
+          export CC_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android26-clang"
+          export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android26-clang"
+
+          export CC_armv7_linux_androideabi="$TOOLCHAIN/armv7a-linux-androideabi26-clang"
+          export AR_armv7_linux_androideabi="$TOOLCHAIN/llvm-ar"
           export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$TOOLCHAIN/armv7a-linux-androideabi26-clang"
+
+          test -x "$TOOLCHAIN/aarch64-linux-android26-clang"
+          test -x "$TOOLCHAIN/armv7a-linux-androideabi26-clang"
 
           cargo build --release -p ym-android --target aarch64-linux-android
           cargo build --release -p ym-android --target armv7-linux-androideabi
