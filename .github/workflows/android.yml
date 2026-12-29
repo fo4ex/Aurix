@@ -2,7 +2,8 @@ name: AURIX Android Build
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -87,18 +88,37 @@ jobs:
           ANDROID_NDK_VERSION: 26.3.11579264
         run: |
           set -euo pipefail
+
           NDK="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
           TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          test -x "$TOOLCHAIN/aarch64-linux-android23-clang"
-          test -x "$TOOLCHAIN/armv7a-linux-androideabi23-clang"
-          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android23-clang"
-          export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$TOOLCHAIN/armv7a-linux-androideabi23-clang"
+
+          A64="$TOOLCHAIN/aarch64-linux-android23-clang"
+          ARM="$TOOLCHAIN/armv7a-linux-androideabi23-clang"
+
+          test -x "$A64"
+          test -x "$ARM"
+
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$A64"
+          export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$ARM"
+
+          export "CC_aarch64-linux-android=$A64"
+          export "CC_armv7-linux-androideabi=$ARM"
+
+          export "CXX_aarch64-linux-android=$TOOLCHAIN/aarch64-linux-android23-clang++"
+          export "CXX_armv7-linux-androideabi=$TOOLCHAIN/armv7a-linux-androideabi23-clang++"
+
+          export "AR_aarch64-linux-android=$TOOLCHAIN/llvm-ar"
+          export "AR_armv7-linux-androideabi=$TOOLCHAIN/llvm-ar"
+
           cargo build --locked --release -p ym-android --target aarch64-linux-android
           cargo build --locked --release -p ym-android --target armv7-linux-androideabi
+
           JNI_LIBS="android/app/src/main/jniLibs"
           mkdir -p "$JNI_LIBS/arm64-v8a" "$JNI_LIBS/armeabi-v7a"
+
           install -m 0644 target/aarch64-linux-android/release/libym_liquid.so "$JNI_LIBS/arm64-v8a/libym_liquid.so"
           install -m 0644 target/armv7-linux-androideabi/release/libym_liquid.so "$JNI_LIBS/armeabi-v7a/libym_liquid.so"
+
           ls -lh "$JNI_LIBS/arm64-v8a/libym_liquid.so" "$JNI_LIBS/armeabi-v7a/libym_liquid.so"
 
       - name: Build Android APK
