@@ -14,6 +14,7 @@ jobs:
   build:
     name: Build AURIX APK
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
 
     steps:
       - name: Checkout
@@ -24,17 +25,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y unzip zip curl wget git jq
 
-      - name: Setup Java
+      - name: Setup Java 17
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@v3
 
       - name: Install Android SDK and NDK
         run: |
+          yes | sdkmanager --licenses || true
+
           sdkmanager --install \
             "platform-tools" \
             "platforms;android-34" \
@@ -54,7 +57,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ARCHIVE="$(find . -maxdepth 2 -type f \
+
+          ARCHIVE="$(find . -maxdepth 3 -type f \
             -iname 'AURIX-miniapp-social-release-candidate.zip' \
             -print -quit)"
 
@@ -81,12 +85,16 @@ jobs:
             \( -name settings.gradle -o -name settings.gradle.kts \) \
             -print -quit)"
 
-          RUST_MANIFEST="$(find extracted \
+          RUST_MANIFEST="$(find extracted -type f \
             -path '*/rust/ym-android/Cargo.toml' \
             -print -quit)"
 
-          test -n "$SETTINGS"
-          test -n "$RUST_MANIFEST"
+          if [ -z "$SETTINGS" ] || [ -z "$RUST_MANIFEST" ]; then
+            echo "::error::Android or Rust project not found"
+            find extracted -maxdepth 5 -type f \
+              \( -name settings.gradle -o -name Cargo.toml \) -print
+            exit 1
+          fi
 
           ANDROID_ROOT="$(dirname "$SETTINGS")"
 
@@ -100,7 +108,7 @@ jobs:
           echo "android_root=$ANDROID_ROOT" >> "$GITHUB_OUTPUT"
           echo "rust_root=$RUST_ROOT" >> "$GITHUB_OUTPUT"
 
-      - name: Build Rust native libraries
+      - name: Build Rust libraries
         working-directory: ${{ steps.project.outputs.rust_root }}
         shell: bash
         run: |
@@ -111,6 +119,9 @@ jobs:
 
           A64="$TOOLCHAIN/aarch64-linux-android23-clang"
           ARM="$TOOLCHAIN/armv7a-linux-androideabi23-clang"
+
+          test -x "$A64"
+          test -x "$ARM"
 
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$A64"
           export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$ARM"
@@ -131,10 +142,10 @@ jobs:
               -p ym-android \
               --target armv7-linux-androideabi
 
-          ANDROID_ROOT="${{ steps.project.outputs.android_root }}"
-          JNI="$ANDROID_ROOT/app/src/main/jniLibs"
+          JNI="${{ steps.project.outputs.android_root }}/app/src/main/jniLibs"
 
-          mkdir -p "$JNI/arm64-v8a" "$JNI/armeabi-v7a"
+          mkdir -p "$JNI/arm64-v8a"
+          mkdir -p "$JNI/armeabi-v7a"
 
           install -m 0644 \
             target/aarch64-linux-android/release/libym_liquid.so \
@@ -147,47 +158,24 @@ jobs:
           test -s "$JNI/arm64-v8a/libym_liquid.so"
           test -s "$JNI/armeabi-v7a/libym_liquid.so"
 
-          echo "Native libraries ready:"
-          find "$JNI" -type f -name '*.so' -ls
-
-      - name: Configure native library packaging
-        working-directory: ${{ steps.project.outputs.android_root }}
+      - name: Configure native libraries
         shell: bash
         run: |
-          set -euo pipefail
-
-          mkdir -p app/src/main/jniLibs
-
-          cat > app/build.gradle.aurix-native.gradle <<'GRADLE'
-          android {
-              sourceSets {
-                  main {
-                      jniLibs.srcDirs = ['src/main/jniLibs']
-                  }
-              }
-
-              packaging {
-                  jniLibs {
-                      useLegacyPackaging = true
-                  }
-              }
-          }
-
-          tasks.configureEach { task ->
-              if (task.name == "mergeReleaseNativeLibs") {
-                  task.doFirst {
-                      println("AURIX: checking native libraries")
-                      fileTree("src/main/jniLibs").matching {
-                          include "**/*.so"
-                      }.files.each {
-                          println("AURIX native: " + it)
+          cat > "$RUNNER_TEMP/aurix-native.init.gradle" <<'GRADLE'
+          gradle.projectsEvaluated {
+              rootProject.allprojects { project ->
+                  if (project.path == ':app') {
+                      def android = project.extensions.findByName('android')
+                      if (android != null) {
+                          android.sourceSets.main.jniLibs.srcDirs = [
+                              'src/main/jniLibs'
+                          ]
+                          android.packaging.jniLibs.useLegacyPackaging = true
                       }
                   }
               }
           }
           GRADLE
-
-          echo "Native packaging configuration prepared."
 
       - name: Build Android APK
         working-directory: ${{ steps.project.outputs.android_root }}
@@ -197,47 +185,55 @@ jobs:
 
           if [ -f gradlew ]; then
             chmod +x gradlew
+
             ./gradlew --no-daemon clean \
               -I "$RUNNER_TEMP/aurix-native.init.gradle" \
               -Pandroid.injected.testOnly=false \
               assembleRelease
           else
-            gradle --no-daemon clean assembleRelease
+            gradle --no-daemon clean \
+              -I "$RUNNER_TEMP/aurix-native.init.gradle" \
+              -Pandroid.injected.testOnly=false \
+              assembleRelease
           fi
 
       - name: Verify APK
+        id: verify
         working-directory: ${{ steps.project.outputs.android_root }}
         shell: bash
         run: |
           set -euo pipefail
 
-          APK="app/build/outputs/apk/release/app-release.apk"
+          APK="$(find app/build/outputs/apk \
+            -type f -name '*.apk' -print -quit)"
 
-          if [ ! -s "$APK" ]; then
-            echo "::error::APK was not created"
-            find app/build/outputs -type f -name '*.apk' || true
+          if [ -z "$APK" ] || [ ! -s "$APK" ]; then
+            echo "::error::APK not found"
+            find app/build/outputs -type f -print || true
             exit 1
           fi
 
           unzip -tq "$APK"
 
-          echo "APK contents:"
-          unzip -Z1 "$APK" | grep -E '(^lib/.*\.so$|classes.dex)' || true
+          unzip -Z1 "$APK" > "$RUNNER_TEMP/apk-entries.txt"
 
-          unzip -Z1 "$APK" > /tmp/aurix-apk-entries.txt
+          grep -Fxq \
+            "lib/arm64-v8a/libym_liquid.so" \
+            "$RUNNER_TEMP/apk-entries.txt"
 
-          grep -Fxq "lib/arm64-v8a/libym_liquid.so" \
-            /tmp/aurix-apk-entries.txt
+          grep -Fxq \
+            "lib/armeabi-v7a/libym_liquid.so" \
+            "$RUNNER_TEMP/apk-entries.txt"
 
-          grep -Fxq "lib/armeabi-v7a/libym_liquid.so" \
-            /tmp/aurix-apk-entries.txt
+          echo "apk_path=$APK" >> "$GITHUB_OUTPUT"
 
-          echo "Both native libraries verified."
+          echo "APK successfully verified"
+          ls -lh "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: AURIX-APK
-          path: ${{ steps.project.outputs.android_root }}/app/build/outputs/apk/release/*.apk
+          path: ${{ steps.project.outputs.android_root }}/${{ steps.verify.outputs.apk_path }}
           if-no-files-found: error
           retention-days: 14
