@@ -58,6 +58,19 @@ Deno.serve(async(req)=>{
   const sub=await subscription(userId);const owner=!!OWNER_TELEGRAM_ID&&tgUser.id===OWNER_TELEGRAM_ID;
   const action=String(body.action??"bootstrap");
   if(action==="bootstrap")return reply({authenticated:true,linked:true,telegram_user:tgUser,subscription:owner?{plan:"lifetime",status:"active",premium:true}:sub,owner});
+  if(action==="redeem_promo"){
+   const code=String(body.code??"").trim().toUpperCase();
+   const plan=String(body.plan??"premium");
+   const platform=String(body.platform??"unknown").toLowerCase();
+   if(!/^[A-Z0-9_-]{4,24}$/.test(code)||!["premium","lifetime","both"].includes(plan))return reply({error:"Проверь промокод и выбранный план."},400);
+   if(!["ios","android","tdesktop","macos","web","weba","unknown"].includes(platform))return reply({error:"Неизвестная платформа Telegram."},400);
+   const applied=await fetch(SUPABASE_URL+"/rest/v1/rpc/aurix_apply_promo_v2",{method:"POST",headers:{...dbHeaders(),"content-type":"application/json"},body:JSON.stringify({p_code:code,p_telegram_id:Number(tgUser.id),p_user_id:userId,p_plan:plan,p_platform:platform})});
+   if(!applied.ok)return reply({error:"Не удалось проверить промокод. Попробуй позже."},503);
+   const discount=Number(await applied.json());
+   if(discount<=0)return reply({error:platform!=="ios"?"Этот промокод доступен только в Telegram на iPhone.":"Промокод недействителен, уже использован или не подходит для выбранного плана."},400);
+   return reply({applied:true,discount_percent:discount,plan,message:"Промокод применён."});
+  }
+
   if(action==="wrapped"||action==="dj"||action==="blend"){
    const history=await rest("aurix_listening_history?user_id=eq."+encodeURIComponent(userId)+"&select=track_id,title,artist,cover_url,listened_at,listened_ms&order=listened_at.desc&limit=500");
    const artistCounts=new Map<string,{artist:string;plays:number;ms:number}>();
