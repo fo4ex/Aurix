@@ -35,7 +35,7 @@ jobs:
         with:
           enablement: true
 
-      - name: Extract Mini App
+      - name: Extract AURIX Web App
         shell: bash
         run: |
           set -euo pipefail
@@ -46,24 +46,26 @@ jobs:
           mkdir extracted
           unzip -q "$ARCHIVE" -d extracted
 
-          INDEX="$(find extracted -type f -name index.html \
-            ! -path '*/node_modules/*' \
-            ! -path '*/.git/*' \
-            | head -n 1)"
+          SITE_DIR="extracted/ui"
 
-          if [ -z "$INDEX" ]; then
-            echo "::error::index.html not found in ZIP archive"
-            find extracted -maxdepth 5 -type f | head -200
+          if [ ! -f "$SITE_DIR/index.html" ]; then
+            echo "::error::AURIX ui/index.html not found"
+            find extracted -maxdepth 4 -type f | head -200
             exit 1
           fi
 
-          SITE_DIR="$(dirname "$INDEX")"
+          for file in app.js styles.css; do
+            if [ ! -f "$SITE_DIR/$file" ]; then
+              echo "::error::Missing ui/$file"
+              exit 1
+            fi
+          done
+
           mkdir -p public
           cp -a "$SITE_DIR"/. public/
 
-          echo "Mini App source: $SITE_DIR"
-          echo "Published files:"
-          find public -maxdepth 3 -type f | head -150
+          echo "Published AURIX UI:"
+          find public -maxdepth 3 -type f | sort | head -200
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
