@@ -81,3 +81,27 @@ replace_once('    $("btn-token-device").addEventListener("click", openDeviceAuth
 
 p.write_text(s, encoding="utf-8")
 print("AURIX web API and cover routing patch applied.")
+
+replace_once("""    if (!res.ok || !res.data || res.data.offline) {
+      $("home-offline-card").classList.remove("hidden");
+      if (!state.home.chartTracks.length) {
+        $("chart-list").innerHTML = '<div class="empty-msg">Офлайн-режим</div>';
+        $("releases-row").innerHTML = '<div class="empty-msg">Нет сети</div>';
+      }
+      return;
+    }
+""", """    if (!res.ok || !res.data || res.data.offline) {
+      const providerMessage = res.status === 451
+        ? "Музыкальный сервис отклонил запрос (451)"
+        : res.status === 501
+          ? "Раздел ещё не поддерживается сервером (501)"
+          : "Нет подключения к каталогу";
+      $("home-offline-card").classList.remove("hidden");
+      if (!state.home.chartTracks.length) {
+        $("chart-list").innerHTML = '<div class="empty-msg">' + providerMessage + '</div>';
+        $("releases-row").innerHTML = '<div class="empty-msg">' + providerMessage + '</div>';
+      }
+      if (res.status === 451) showToast("Интернет работает, но музыкальный сервис вернул отказ 451.", 4500);
+      return;
+    }
+""", "distinguish provider errors from offline");
