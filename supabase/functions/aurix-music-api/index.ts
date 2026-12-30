@@ -1,5 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-const H={"access-control-allow-origin":"*","access-control-allow-headers":"authorization, apikey, content-type, x-yandex-token","access-control-allow-methods":"GET, POST, OPTIONS","content-type":"application/json","cache-control":"no-store"};
+const H={"access-control-allow-origin":"*","access-control-allow-headers":"authorization, apikey, content-type, x-yandex-token","access-control-allow-methods":"GET, POST, DELETE, OPTIONS","content-type":"application/json","cache-control":"no-store"};
 const out=(v,s=200)=>new Response(JSON.stringify(v),{status:s,headers:H});
 const API="https://api.music.yandex.net";
 const id=v=>v==null?"":String(v);
@@ -116,9 +116,10 @@ async function run(path,u,token,body,method="GET"){
    const current=(pl.tracks||[]).map((x:any)=>x.track??x);
    let diff:any;
    if(method==="POST"){
-    const trackId=String(body.trackId||"");const albumId=String(body.albumId||"");
-    if(!/^\\d+$/.test(trackId)||!/^\\d+$/.test(albumId))throw Object.assign(new Error("Нельзя добавить трек без ID альбома источника."),{status:400});
-    diff={op:"insert",at:current.length,tracks:[{id:trackId,albumId}]};
+    const incoming=Array.isArray(body.tracks)?body.tracks:[{trackId:body.trackId,albumId:body.albumId}];
+    const addTracks=incoming.slice(0,100).map((x:any)=>({id:String(x.trackId||""),albumId:String(x.albumId||"")}));
+    if(!addTracks.length||addTracks.some((x:any)=>!/^\\d+$/.test(x.id)||!/^\\d+$/.test(x.albumId)))throw Object.assign(new Error("Нельзя добавить трек без ID альбома источника."),{status:400});
+    diff={op:"insert",at:current.length,tracks:addTracks};
    }else{
     const index=Number(body.index);if(!Number.isInteger(index)||index<0||index>=current.length)throw Object.assign(new Error("Трек уже отсутствует в плейлисте."),{status:400});
     const item=current[index];diff={op:"delete",from:index,to:index+1,tracks:[{id:id(item.id),albumId:id(item.albums?.[0]?.id??item.albumId)}]};
