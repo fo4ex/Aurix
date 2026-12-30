@@ -81,6 +81,12 @@ jobs:
           html = html.replace(config_script, config_script + "\\n  " + app_script, 1)
           if html.index(config_script) > html.index(app_script):
               raise SystemExit("Supabase config must load before app.js")
+          import os
+          asset_version = os.environ.get("GITHUB_SHA", "")[:12] or "dev"
+          for attr, asset in (("href", "styles.css"), ("src", "shader.js"), ("src", "app.js"),
+                              ("src", "supabase-config.js"), ("src", "aurix-auth.js"),
+                              ("src", "aurix-subscriptions.js"), ("src", "aurix-web-bridge.js")):
+              html = html.replace(f'{attr}="./{asset}"', f'{attr}="./{asset}?v={asset_version}')
           p.write_text(html, encoding="utf-8")
 
           auth = Path("public/aurix-auth.js")
@@ -92,7 +98,7 @@ jobs:
           auth.write_text(auth_text, encoding="utf-8")
 
           required = [
-              'href="./styles.css"', 'src="./shader.js"', 'src="./app.js"',
+              'href="./styles.css?v=', 'src="./shader.js?v=', 'src="./app.js?v=',
               'src="./aurix-auth.js"', 'telegram-web-app.js', 'aurix-web-bridge.js',
               'id="view-home"', 'id="view-search"', 'id="view-collection"', 'id="web-audio"',
           ]
