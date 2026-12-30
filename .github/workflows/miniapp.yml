@@ -64,6 +64,19 @@ jobs:
           mkdir -p public
           cp -a "$SITE_DIR"/. public/
 
+          cp web-overlays/aurix-welcome.js public/aurix-welcome.js
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("public/index.html")
+          html = p.read_text(encoding="utf-8")
+          tag = '<script src="/aurix-welcome.js"></script>'
+          if tag not in html:
+              html = html.replace("</body>", "  " + tag + chr(10) + "</body>", 1)
+          p.write_text(html, encoding="utf-8")
+          if tag not in html:
+              raise SystemExit("Welcome script injection failed")
+          PY
+
           echo "Published AURIX UI:"
           find public -maxdepth 3 -type f | sort | head -200
 
