@@ -7,6 +7,26 @@ const artist=v=>v&&v.id!=null&&v.name?{id:id(v.id),name:v.name,coverUri:v.cover?
 const album=v=>v&&v.id!=null?{id:id(v.id),title:v.title||"Без названия",year:v.year??null,genre:v.genre??null,coverUri:v.coverUri??v.cover?.uri??v.ogImage??null,trackCount:v.trackCount??null,artists:(v.artists||[]).map(artist).filter(Boolean),version:v.version??null}:null;
 const track=v=>{if(!v||v.id==null)return null;const a=(v.albums||[]).map(album).filter(Boolean);return{id:id(v.id),title:v.title||"Без названия",version:v.version??null,durationMs:Number(v.durationMs||0),coverUri:v.coverUri??v.ogImage??a[0]?.coverUri??null,artists:(v.artists||[]).map(artist).filter(Boolean),albums:a,available:v.available!==false,explicit:v.contentWarning==="explicit",liked:false,offline:false,chartPosition:null,chartProgress:null};};
 async function ym(path,token,method="GET",body){const h={"accept":"application/json","x-yandex-music-client":"YandexMusicDesktopAppWindows/5.86.0","x-yandex-music-frontend":"new","accept-language":"ru"};if(token)h.authorization="OAuth "+String(token).replace(/^\s*(OAuth|Bearer)\s+/i,"");if(body)h["content-type"]="application/x-www-form-urlencoded";const r=await fetch(API+path,{method,headers:h,body,signal:AbortSignal.timeout(18000)});const t=await r.text();if(!r.ok){let detail="";try{const e=JSON.parse(t);const raw=e.message??e.error??e.description??e.status??e;detail=typeof raw==="string"?raw:JSON.stringify(raw);}catch{detail=t.replace(/<[^>]*>/g," ").replace(/\s+/g," ").slice(0,240);}detail=detail.replace(/(OAuth|Bearer)\s+\S+/gi,"$1 [redacted]").slice(0,240);throw Object.assign(new Error("Yandex Music HTTP "+r.status+(detail?": "+detail:"")),{status:r.status,providerStatus:r.status,providerDetail:detail});}const j=t?JSON.parse(t):{};return j.result??j;}
+
+const AUDIUS_API="https://api.audius.co/v1";
+async function audiusRequest(path:string){
+ const headers:Record<string,string>={"accept":"application/json"};
+ const key=Deno.env.get("AUDIUS_API_KEY");if(key)headers["x-api-key"]=key;
+ const response=await fetch(AUDIUS_API+path,{headers,signal:AbortSignal.timeout(12000)});
+ if(!response.ok)throw Object.assign(new Error("Audius API HTTP "+response.status),{providerStatus:response.status});
+ const json=await response.json();return json.data??[];
+}
+function audiusTrack(x:any){
+ if(!x||x.id==null)return null;
+ const art=x.artwork||{};const cover=art["480x480"]||art["150x150"]||art["1000x1000"]||null;
+ const artistName=x.user?.name||x.artist_name||"Исполнитель";
+ const downloadable=!!(x.is_downloadable??x.downloadable??x.has_downloads);
+ return{id:"audius:"+String(x.id),source:"audius",provider:"audius",title:x.title||"Без названия",version:null,durationMs:Number(x.duration||0)*1000,coverUri:cover,artists:[{id:"audius:"+String(x.user?.id||"unknown"),name:artistName,coverUri:x.user?.profile_picture?.["480x480"]||null,genres:[]}],albums:[],available:true,streamable:true,downloadable,downloadAllowed:downloadable,explicit:false,liked:false,offline:false,chartPosition:null,chartProgress:null};
+}
+async function audiusSearch(q:string,limit=20){
+ const data=await audiusRequest("/tracks/search?query="+encodeURIComponent(q)+"&limit="+limit+"&sort_method=relevant");
+ return (Array.isArray(data)?data:[]).map(audiusTrack).filter(Boolean);
+}
 async function itunesSearch(term:string,entity:string,limit=25){
  const url="https://itunes.apple.com/search?term="+encodeURIComponent(term)+"&entity="+encodeURIComponent(entity)+"&limit="+limit+"&country=UZ";
  const response=await fetch(url,{headers:{"accept":"application/json"},signal:AbortSignal.timeout(12000)});
@@ -68,9 +88,42 @@ async function run(path,u,token,body,method="GET"){
   const raw=page.length?await ym("/tracks?trackIds="+encodeURIComponent(page.join(","))+"&removeDuplicates=false&withProgress=true",token):[];
   return {tracks:(Array.isArray(raw)?raw:[]).map(track).filter(Boolean).map((x:any)=>({...x,liked:true})),total:ids.length,hasMore:offset+page.length<ids.length};
  }
- if(path==="/api/search"){const q=u.searchParams.get("q")||"",page=Number(u.searchParams.get("page")||0);if(!q.trim())return{query:"",page,hasMore:false,tracks:[],albums:[],artists:[],playlists:[]};try{const v=await ym("/search?type=all&text="+encodeURIComponent(q)+"&page="+page,token);const tracks=(v.tracks?.results||[]).map(track).filter(x=>x&&x.available),albums=(v.albums?.results||[]).map(album).filter(Boolean),artists=(v.artists?.results||[]).map(artist).filter(Boolean);const playlists=(v.playlists?.results||[]).map((p:any)=>({id:id(p.uid??p.kind),title:p.title||"Плейлист",coverUri:p.cover?.uri??p.ogImage??null,trackCount:p.trackCount??null,ownerName:p.owner?.name??null})).filter((p:any)=>p.id);return{query:q,page,hasMore:tracks.length>=15,tracks,albums,artists,playlists,source:"yandex"};}catch(e){if(Number((e as any)?.providerStatus)!==451)throw e;return await fallbackCatalogSearch(q,page);}}
+ if(path==="/api/search"){
+  const q=u.searchParams.get("q")||"",page=Number(u.searchParams.get("page")||0);
+  if(!q.trim())return{query:"",page,hasMore:false,tracks:[],albums:[],artists:[],playlists:[],sources:[]};
+  const settled=await Promise.allSettled([
+   ym("/search?type=all&text="+encodeURIComponent(q)+"&page="+page,token),
+   audiusSearch(q,25),
+   itunesSearch(q,"song",25)
+  ]);
+  const y=settled[0].status==="fulfilled"?settled[0].value:null;
+  const audius=settled[1].status==="fulfilled"?settled[1].value:[];
+  const apple=settled[2].status==="fulfilled"?settled[2].value.map(appleTrack):[];
+  const yTracks=(y?.tracks?.results||[]).map(track).filter((x:any)=>x&&x.available).map((x:any)=>({...x,source:"yandex",provider:"yandex"}));
+  const tracks=[...yTracks,...audius,...apple];
+  const albums=(y?.albums?.results||[]).map(album).filter(Boolean);
+  const artists=(y?.artists?.results||[]).map(artist).filter(Boolean);
+  const playlists=(y?.playlists?.results||[]).map((p:any)=>({id:id(p.uid??p.kind),title:p.title||"Плейлист",coverUri:p.cover?.uri??p.ogImage??null,trackCount:p.trackCount??null,ownerName:p.owner?.name??null})).filter((p:any)=>p.id);
+  const sources=[...(y?["yandex"]:[]),...(settled[1].status==="fulfilled"?["audius"]:[]),...(settled[2].status==="fulfilled"?["apple"]:[])];
+  if(!sources.length){const failure=settled.find((x:any)=>x.status==="rejected") as PromiseRejectedResult|undefined;throw(failure?.reason||new Error("Все музыкальные каталоги недоступны."));}
+  return{query:q,page,hasMore:yTracks.length>=15,tracks,albums,artists,playlists,sources,partial:sources.length<3,source:"unified"};
+ }
  if(path==="/api/search/suggest"){const q=u.searchParams.get("q")||"";if(q.trim().length<2)return{suggestions:[]};const v=await ym("/search/suggest?part="+encodeURIComponent(q),token);return{suggestions:(v.suggestions||[]).filter((x:any)=>typeof x==="string").slice(0,8)};}
- if(path.startsWith("/api/stream-meta/")){const tid=decodeURIComponent(path.slice("/api/stream-meta/".length));if(!tid.startsWith("itunes:"))throw Object.assign(new Error("Полный поток для этого источника не подключён."),{status:501});const rows=await itunesLookup(tid,"song");const item=rows.find((x:any)=>x.wrapperType==="track");if(!item?.previewUrl)throw Object.assign(new Error("Для этого трека нет доступного превью."),{status:404});return{streamUrl:item.previewUrl,isPreview:true,codec:"aac",bitrateKbps:128,offline:false};}
+ if(path.startsWith("/api/stream-meta/")){
+  const tid=decodeURIComponent(path.slice("/api/stream-meta/".length));
+  if(tid.startsWith("audius:")){const aid=encodeURIComponent(tid.slice(7));return{streamUrl:AUDIUS_API+"/tracks/"+aid+"/stream?app_name=AURIX",isPreview:false,codec:"mp3",offline:false,provider:"audius",downloadable:false};}
+  if(!tid.startsWith("itunes:"))throw Object.assign(new Error("Полный поток для этого источника не подключён."),{status:501});
+  const rows=await itunesLookup(tid,"song");const item=rows.find((x:any)=>x.wrapperType==="track");
+  if(!item?.previewUrl)throw Object.assign(new Error("Для этого трека нет доступного превью."),{status:404});
+  return{streamUrl:item.previewUrl,isPreview:true,codec:"aac",bitrateKbps:128,offline:false,provider:"apple"};
+ }
+ if(path.startsWith("/api/download-meta/")){
+  const tid=decodeURIComponent(path.slice("/api/download-meta/".length));
+  if(!tid.startsWith("audius:"))throw Object.assign(new Error("Скачивание для этого источника не подключено."),{status:501});
+  const aid=encodeURIComponent(tid.slice(7));const rows=await audiusRequest("/tracks/"+aid);const item=Array.isArray(rows)?rows[0]:rows;
+  if(!(item?.is_downloadable??item?.downloadable??item?.has_downloads))throw Object.assign(new Error("Автор не разрешил скачивание этого трека."),{status:403});
+  return{downloadUrl:AUDIUS_API+"/tracks/"+aid+"/download?app_name=AURIX",downloadable:true,provider:"audius"};
+ }
  if(path.startsWith("/api/track/")){const tid=decodeURIComponent(path.slice("/api/track/".length));if(tid.startsWith("itunes:")){const rows=await itunesLookup(tid);const item=rows.find((x:any)=>x.wrapperType==="track");return{track:item?appleTrack(item):null,fallback:true};}const rows=await ym("/tracks/"+encodeURIComponent(tid),token);const item=Array.isArray(rows)?rows[0]:rows;return{track:track(item),fallback:false};}
  if(path.startsWith("/api/album/")&&!path.endsWith("/similar")){const aid=decodeURIComponent(path.slice("/api/album/".length));if(aid.startsWith("itunes:")){let rows=await itunesLookup(aid,"song");let items=rows.filter((x:any)=>x.wrapperType==="track");if(!items.length){rows=await itunesLookup(aid);items=rows.filter((x:any)=>x.wrapperType==="track");}const first=rows.find((x:any)=>x.wrapperType==="collection")||items[0];if(!first)return{album:null,tracks:[],fallback:true};const a={id:"itunes:"+String(first.collectionId??aid.slice(7)),source:"itunes",title:first.collectionName||"Альбом",year:first.releaseDate?Number(String(first.releaseDate).slice(0,4)):null,genre:first.primaryGenreName||null,coverUri:(first.artworkUrl100||"").replace("100x100bb","600x600bb")||null,trackCount:first.trackCount??items.length,artists:first.artistName?[{id:"itunes:"+String(first.artistId),name:first.artistName,coverUri:null,genres:[]}]:[],version:null};return{album:a,tracks:items.map(appleTrack),fallback:true};}const v=await ym("/albums/"+encodeURIComponent(aid)+"/with-tracks",token);const a=album(v.album??v);const raw=Array.isArray(v.volumes)?v.volumes.flat(Infinity):Array.isArray(v.tracks)?v.tracks:Array.isArray(v.album?.volumes)?v.album.volumes.flat(Infinity):[];const tracks=raw.map((x:any)=>track(x?.track??x)).filter(Boolean);for(const t of tracks){if(!t.coverUri)t.coverUri=a?.coverUri??null;if(!t.albums?.length&&a)t.albums=[a];}return{album:a,tracks,total:tracks.length,fallback:false};}
  if(path.startsWith("/api/artist/")&&!path.endsWith("/tracks")){const aid=decodeURIComponent(path.slice("/api/artist/".length));if(aid.startsWith("itunes:")){const rows=await itunesLookup(aid,"album");const first=rows[0];if(!first)return{artist:null,popularTracks:[],albums:[],similarArtists:[],fallback:true};const artistData={id:aid,source:"itunes",name:first.artistName||"Исполнитель",coverUri:null,genres:[]};const albums=rows.filter((x:any)=>x.wrapperType==="collection").map((x:any)=>({id:"itunes:"+String(x.collectionId),source:"itunes",title:x.collectionName||"Альбом",year:x.releaseDate?Number(String(x.releaseDate).slice(0,4)):null,genre:x.primaryGenreName||null,coverUri:(x.artworkUrl100||"").replace("100x100bb","600x600bb")||null,trackCount:x.trackCount??null,artists:[artistData],version:null}));return{artist:artistData,popularTracks:[],albums,similarArtists:[],fallback:true};}const v=await ym("/artists/"+encodeURIComponent(aid)+"/brief-info",token);return{artist:artist(v.artist),popularTracks:(v.popularTracks||[]).map(track).filter((x:any)=>x&&x.available),albums:(v.albums||[]).slice(0,24).map(album).filter(Boolean),similarArtists:(v.similarArtists||[]).slice(0,12).map(artist).filter(Boolean)};}
