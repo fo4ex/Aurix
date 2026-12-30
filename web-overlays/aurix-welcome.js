@@ -10,7 +10,7 @@
   ];
   let index = 0;
   const style = document.createElement("style");
-  style.textContent = \`
+  style.textContent = `
   #aurix-welcome{position:fixed;inset:0;z-index:100000;background:#070910;color:#f6f8ff;display:grid;place-items:center;padding:18px;font-family:Inter,system-ui,-apple-system,sans-serif;overflow:hidden}
   #aurix-welcome *{box-sizing:border-box}
   #aurix-welcome .aw-glow{position:absolute;width:70vw;height:70vw;max-width:650px;max-height:650px;border-radius:50%;background:radial-gradient(circle,rgba(50,132,255,.2),rgba(114,65,255,.08) 42%,transparent 70%);filter:blur(12px);pointer-events:none}
@@ -46,7 +46,7 @@
   @keyframes aw-spin{to{transform:rotate(360deg)}}@keyframes aw-float{50%{transform:translateY(-10px) rotateY(8deg)}}@keyframes aw-pulse{to{transform:scaleY(.45);opacity:.65}}
   @media(max-height:620px){#aurix-welcome .aw-card{min-height:0;padding:18px}.aw-scene{height:170px!important;margin:8px 0!important}.aw-copy{margin-top:0!important}.aw-bottom{margin-top:16px!important}}
   @media(prefers-reduced-motion:reduce){#aurix-welcome *{animation:none!important;transition:none!important}}
-  \`;
+  `;
   document.head.appendChild(style);
   const root = document.createElement("div");
   root.id = "aurix-welcome";
