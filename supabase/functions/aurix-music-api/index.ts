@@ -70,6 +70,27 @@ async function itunesLookup(id:string,entity?:string){
 function appleTrack(x:any){
  return {id:"itunes:"+String(x.trackId),source:"itunes",title:x.trackName||"Без названия",version:null,durationMs:Number(x.trackTimeMillis||0),coverUri:(x.artworkUrl100||"").replace("100x100bb","600x600bb")||null,artists:x.artistName?[{id:"itunes:"+String(x.artistId),name:x.artistName,coverUri:null,genres:[]}]:[],albums:x.collectionId?[{id:"itunes:"+String(x.collectionId),title:x.collectionName||"Альбом",year:x.releaseDate?Number(String(x.releaseDate).slice(0,4)):null,genre:x.primaryGenreName||null,coverUri:(x.artworkUrl100||"").replace("100x100bb","600x600bb")||null,trackCount:x.trackCount??null,artists:[]}]:[],available:!!x.previewUrl,streamable:!!x.previewUrl,previewUrl:x.previewUrl||null,explicit:String(x.trackExplicitness||"").toLowerCase()==="explicit",liked:false,offline:false,chartPosition:null,chartProgress:null};
 }
+const REGIONAL_SEEDS=[
+ {id:"uz",name:"Узбекистан",queries:["Shahzoda", "Yulduz Usmonova", "Jaloliddin Ahmadaliyev", "Konsta", "Rayhon"]},
+ {id:"ru",name:"Россия и СНГ",queries:["Мот", "Баста", "Zivert", "Егор Крид", "Дима Билан"]},
+ {id:"kz",name:"Казахстан",queries:["Ирина Кайратовна", "Ninety One", "Moldanazar", "Sadraddin", "Музарт"]},
+ {id:"kg",name:"Кыргызстан",queries:["Мирбек Атабеков", "Гулжигит Сатыбеков", "Бек Борбиев", "Элдияр Кененсаров"]},
+ {id:"us",name:"США и мировые хиты",queries:["Taylor Swift", "Drake", "The Weeknd", "Billie Eilish", "Bruno Mars", "Kendrick Lamar"]}
+];
+function uniqueTracks(items:any[]){const seen=new Set<string>();return items.filter(x=>{const key=String(x.title||"").toLowerCase().replace(/[^\\p{L}\\p{N}]/gu,"")+"|"+String(x.artists?.[0]?.name||"").toLowerCase();if(!key||seen.has(key))return false;seen.add(key);return true;});}
+async function regionalCatalog(){
+ const sections=await Promise.all(REGIONAL_SEEDS.map(async region=>{
+  const batches=await Promise.all(region.queries.map(async q=>{
+   const results=await Promise.allSettled([audiusSearch(q,8),itunesSearch(q,"song",8),ym("/search?type=all&text="+encodeURIComponent(q)+"&page=0", "")]);
+   const a=results[0].status==="fulfilled"?results[0].value:[];
+   const apple=results[1].status==="fulfilled"?results[1].value.map(appleTrack):[];
+   const y=results[2].status==="fulfilled"?((results[2].value?.tracks?.results||[]).map(track).filter(Boolean).map((t:any)=>({...t,source:"yandex",provider:"yandex"}))):[];
+   return [...y,...a,...apple];
+  }));
+  return{id:region.id,name:region.name,tracks:uniqueTracks(batches.flat()).slice(0,36)};
+ }));
+ return{sections,focus:["US","CIS","Central Asia"],sources:["yandex","audius","apple"],notice:"Доступность полного воспроизведения зависит от прав и возможностей каждого источника."};
+}
 async function fallbackCatalogSearch(q:string,page:number){
  const [songs,albums,artists]=await Promise.all([
   itunesSearch(q,"song",25),itunesSearch(q,"album",20),itunesSearch(q,"musicArtist",15)
@@ -114,6 +135,7 @@ async function run(path,u,token,body,method="GET"){
   const raw=page.length?await ym("/tracks?trackIds="+encodeURIComponent(page.join(","))+"&removeDuplicates=false&withProgress=true",token):[];
   return {tracks:(Array.isArray(raw)?raw:[]).map(track).filter(Boolean).map((x:any)=>({...x,liked:true})),total:ids.length,hasMore:offset+page.length<ids.length};
  }
+ if(path==="/api/regional"){return await regionalCatalog();}
  if(path==="/api/search"){
   const q=u.searchParams.get("q")||"",page=Number(u.searchParams.get("page")||0);
   if(!q.trim())return{query:"",page,hasMore:false,tracks:[],albums:[],artists:[],playlists:[],sources:[]};
