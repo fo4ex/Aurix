@@ -165,7 +165,7 @@ jobs:
           import re
           p = Path("public/index.html")
           html = p.read_text(encoding="utf-8")
-          html = re.sub(r'((?:src|href)\\s*=\\s*["\\'])/(?!/)', r'\\1./', html, flags=re.IGNORECASE)
+          html = re.sub(r"""((?:src|href)\\s*=\\s*["'])/(?!/)""", r"\\1./", html, flags=re.IGNORECASE)
           p.write_text(html, encoding="utf-8")
           for match in re.findall(r'(?:src|href)\\s*=\\s*["\\']([^"\\']+)["\\']', html, flags=re.IGNORECASE):
               if match.startswith("/") and not match.startswith("//"):
