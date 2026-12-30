@@ -12,11 +12,41 @@ async function run(path,u,token,body){
  if(path==="/api/auth/token"){const t=String(body.token||"").replace(/^\s*(OAuth|Bearer)\s+/i,"");const a=await ym("/account/about",t);const p=a.account??a;if(!p.uid)throw Object.assign(new Error("Yandex account check failed"),{status:401});return{ok:true,account:{authenticated:true,uid:p.uid,login:p.login||null,displayName:p.displayName||p.fullName||p.login||null,email:p.defaultEmail||null,hasPlus:!!a.hasPlus}};}
  if(path==="/api/auth/logout")return{ok:true};
  if(path==="/api/bootstrap"||path==="/api/account"){if(!token)return{account:{authenticated:false},settings:{},likedIds:[],likedAlbumIds:[],likedArtistIds:[],offlineTracks:[],searchHistory:[],activeDownloads:[],playbackState:null,cacheStats:{tracks:0,covers:0}};const a=await ym("/account/about",token),p=a.account??a;return{account:{authenticated:!!p.uid,uid:p.uid,login:p.login||null,displayName:p.displayName||p.fullName||p.login||null,hasPlus:!!a.hasPlus},settings:{},likedIds:[],likedAlbumIds:[],likedArtistIds:[],offlineTracks:[],searchHistory:[],activeDownloads:[],playbackState:null,cacheStats:{tracks:0,covers:0}};}
+ if(path==="/api/collection"){
+  const empty={likedTracks:[],totalLikedCount:0,likedHasMore:false,playlists:[],likedAlbums:[],likedArtists:[],history:[],offlineTracks:[]};
+  if(u.searchParams.get("cached")==="1"||!token)return empty;
+  const account=await ym("/account/about",token),profile=account.account??account,uid=profile.uid;
+  if(uid==null)return empty;
+  const results=await Promise.allSettled([
+   ym("/users/"+encodeURIComponent(String(uid))+"/likes/tracks",token),
+   ym("/users/"+encodeURIComponent(String(uid))+"/playlists/list",token),
+   ym("/users/"+encodeURIComponent(String(uid))+"/likes/albums?rich=true",token),
+   ym("/users/"+encodeURIComponent(String(uid))+"/likes/artists",token)
+  ]);
+  const likesValue=results[0].status==="fulfilled"?results[0].value:{},library=likesValue.library??likesValue;
+  const ids=(library.tracks||[]).map((x:any)=>id(x.id??x.trackId)).filter(Boolean),pageIds=ids.slice(0,150);
+  const raw=pageIds.length?await ym("/tracks?trackIds="+encodeURIComponent(pageIds.join(","))+"&removeDuplicates=false&withProgress=true",token):[];
+  const likedTracks=(Array.isArray(raw)?raw:[]).map(track).filter(Boolean).map((x:any)=>({...x,liked:true}));
+  const pls=results[1].status==="fulfilled"&&Array.isArray(results[1].value)?results[1].value.map((x:any)=>({id:id(x.kind),title:x.title||"Плейлист",coverUri:x.cover?.uri??x.ogImage??null,trackCount:x.trackCount??null,ownerName:x.owner?.name??null})).filter((x:any)=>x.id):[];
+  const albs=results[2].status==="fulfilled"&&Array.isArray(results[2].value)?results[2].value.map((x:any)=>album(x.album??x)).filter(Boolean):[];
+  const arts=results[3].status==="fulfilled"&&Array.isArray(results[3].value)?results[3].value.map(artist).filter(Boolean):[];
+  return {likedTracks,totalLikedCount:ids.length,likedHasMore:ids.length>likedTracks.length,playlists:pls,likedAlbums:albs,likedArtists:arts,history:[],offlineTracks:[]};
+ }
+ if(path==="/api/likes/tracks"){
+  if(!token)return {tracks:[],total:0,hasMore:false};
+  const account=await ym("/account/about",token),profile=account.account??account,uid=profile.uid;
+  if(uid==null)return {tracks:[],total:0,hasMore:false};
+  const likesValue=await ym("/users/"+encodeURIComponent(String(uid))+"/likes/tracks",token),library=likesValue.library??likesValue;
+  const ids=(library.tracks||[]).map((x:any)=>id(x.id??x.trackId)).filter(Boolean);
+  const offset=Math.max(0,Number(u.searchParams.get("offset")||0)),limit=Math.min(150,Math.max(1,Number(u.searchParams.get("limit")||150))),page=ids.slice(offset,offset+limit);
+  const raw=page.length?await ym("/tracks?trackIds="+encodeURIComponent(page.join(","))+"&removeDuplicates=false&withProgress=true",token):[];
+  return {tracks:(Array.isArray(raw)?raw:[]).map(track).filter(Boolean).map((x:any)=>({...x,liked:true})),total:ids.length,hasMore:offset+page.length<ids.length};
+ }
  if(path==="/api/search"){const q=u.searchParams.get("q")||"",page=Number(u.searchParams.get("page")||0);if(!q.trim())return{query:"",page,hasMore:false,tracks:[],albums:[],artists:[],playlists:[]};const v=await ym("/search?type=all&text="+encodeURIComponent(q)+"&page="+page,token);const tracks=(v.tracks?.results||[]).map(track).filter(x=>x&&x.available),albums=(v.albums?.results||[]).map(album).filter(Boolean),artists=(v.artists?.results||[]).map(artist).filter(Boolean);return{query:q,page,hasMore:tracks.length>=15,tracks,albums,artists,playlists:[]};}
- if(path==="/api/search/suggest"){const q=request.searchParams.get("q")||"";if(q.trim().length<2)return{suggestions:[]};const v=await ym("/search/suggest?part="+encodeURIComponent(q),token);return{suggestions:(v.suggestions||[]).filter((x:any)=>typeof x==="string").slice(0,8)};}
+ if(path==="/api/search/suggest"){const q=u.searchParams.get("q")||"";if(q.trim().length<2)return{suggestions:[]};const v=await ym("/search/suggest?part="+encodeURIComponent(q),token);return{suggestions:(v.suggestions||[]).filter((x:any)=>typeof x==="string").slice(0,8)};}
  if(path.startsWith("/api/album/")){const aid=decodeURIComponent(path.slice("/api/album/".length));const v=await ym("/albums/"+encodeURIComponent(aid)+"/with-tracks",token);const a=album(v),tracks=(v.volumes||[]).flat().map(track).filter((x:any)=>x&&x.available);for(const t of tracks)if(!t.coverUri)t.coverUri=a?.coverUri??null;return{album:a,tracks};}
  if(path.startsWith("/api/artist/")){const aid=decodeURIComponent(path.slice("/api/artist/".length));const v=await ym("/artists/"+encodeURIComponent(aid)+"/brief-info",token);return{artist:artist(v.artist),popularTracks:(v.popularTracks||[]).map(track).filter((x:any)=>x&&x.available),albums:(v.albums||[]).slice(0,24).map(album).filter(Boolean),similarArtists:(v.similarArtists||[]).slice(0,12).map(artist).filter(Boolean)};}
- if(path==="/api/home"){const [c,r]=await Promise.all([ym("/landing3/chart",token),ym("/landing3/new-releases",token)]);const chart=c.chart??c,chartTracks=(chart.tracks||[]).map((x,i)=>{const t=track(x.track??x);if(t)t.chartPosition=x.chart?.position??i+1;return t;}).filter(Boolean),ids=(r.newReleases||[]).slice(0,20).map(id),a=ids.length?await ym("/albums",token,"POST",new URLSearchParams({"album-ids":ids.join(",")})):[];return{chartTitle:chart.title||"Чарт Яндекс Музыки",chartTracks,newReleases:(Array.isArray(a)?a:[]).map(album).filter(Boolean),personalPlaylists:[],vibeTracks:[],vibeSessionId:null,vibeBatchId:null,vibePromoBan:false};}
+ if(path==="/api/home"){const [cr,rr]=await Promise.allSettled([ym("/landing3/chart",token),ym("/landing3/new-releases",token)]);if(cr.status!=="fulfilled"&&rr.status!=="fulfilled")throw (cr.reason??rr.reason);const c=cr.status==="fulfilled"?cr.value:{},r=rr.status==="fulfilled"?rr.value:{},chart=c.chart??c,chartTracks=(chart.tracks||[]).map((x,i)=>{const t=track(x.track??x);if(t)t.chartPosition=x.chart?.position??i+1;return t;}).filter(Boolean),ids=(r.newReleases||[]).slice(0,20).map(id),a=ids.length?await ym("/albums",token,"POST",new URLSearchParams({"album-ids":ids.join(",")})):[];return{chartTitle:chart.title||"Чарт Яндекс Музыки",chartTracks,newReleases:(Array.isArray(a)?a:[]).map(album).filter(Boolean),personalPlaylists:[],vibeTracks:[],vibeSessionId:null,vibeBatchId:null,vibePromoBan:false,partial:cr.status!=="fulfilled"||rr.status!=="fulfilled"};}
  if(path==="/api/releases"){const r=await ym("/landing3/new-releases",token),ids=(r.newReleases||[]).slice(0,48).map(id),a=ids.length?await ym("/albums",token,"POST",new URLSearchParams({"album-ids":ids.join(",")})):[];return{albums:(Array.isArray(a)?a:[]).map(album).filter(Boolean)};}
  throw Object.assign(new Error("Unsupported music API route: "+path),{status:501});
 }
