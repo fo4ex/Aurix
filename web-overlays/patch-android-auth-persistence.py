@@ -157,7 +157,11 @@ main_path.write_text(kotlin, encoding="utf-8")
 app_path = Path("extracted/ui/app.js")
 app = app_path.read_text(encoding="utf-8")
 cover_marker = '  function coverUrl(uri, size = "400x400") {\n    if (!uri)'
-cover_replacement = "  function coverUrl(uri, size = \\"400x400\\") {\\n    if (uri && isAndroidNative()) return " + chr(96) + "/cover-image/" + chr(36) + "{size}?uri=" + chr(36) + "{encodeURIComponent(String(uri))}" + chr(96) + ";\\n    if (!uri)"
+cover_replacement = (
+    '  function coverUrl(uri, size = "400x400") {\n'
+    '    if (uri && isAndroidNative()) return ' + chr(96) + '/cover-image/' + chr(36) + '{size}?uri=' + chr(36) + '{encodeURIComponent(String(uri))}' + chr(96) + ';\n'
+    '    if (!uri)'
+  )
 if cover_marker in app:
     app = app.replace(cover_marker, cover_replacement, 1)
 elif "/cover-image/" + chr(36) + "{size}?uri=" not in app:
