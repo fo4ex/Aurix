@@ -27,6 +27,32 @@ async function audiusSearch(q:string,limit=20){
  const data=await audiusRequest("/tracks/search?query="+encodeURIComponent(q)+"&limit="+limit+"&sort_method=relevant");
  return (Array.isArray(data)?data:[]).map(audiusTrack).filter(Boolean);
 }
+
+// Jamendo is opt-in: requires the app's own registered client ID.
+// Streaming is additionally gated until the app's usage has the required license approval.
+const JAMENDO_API="https://api.jamendo.com/v3.0";
+async function jamendoRequest(path:string){
+ const clientId=Deno.env.get("JAMENDO_CLIENT_ID");
+ if(!clientId)return [];
+ const url=JAMENDO_API+path+(path.includes("?")?"&":"?")+"client_id="+encodeURIComponent(clientId)+"&format=json";
+ const response=await fetch(url,{headers:{"accept":"application/json"},signal:AbortSignal.timeout(12000)});
+ if(!response.ok)throw Object.assign(new Error("Jamendo API HTTP "+response.status),{providerStatus:response.status});
+ const json=await response.json();
+ if(json.headers?.status!=="success"&&Number(json.headers?.code||0)!==0)throw new Error(json.headers?.error_message||"Jamendo API error");
+ return Array.isArray(json.results)?json.results:[];
+}
+function jamendoTrack(x:any){
+ if(!x||x.id==null)return null;
+ const albumId=x.album_id?String(x.album_id):"";
+ const artistId=x.artist_id?String(x.artist_id):"";
+ return{id:"jamendo:"+String(x.id),source:"jamendo",provider:"jamendo",title:x.name||"Без названия",version:null,durationMs:Number(x.duration||0)*1000,coverUri:x.album_image||x.image||null,artists:x.artist_name?[{id:"jamendo:"+artistId,name:x.artist_name,coverUri:null,genres:[]}]:[],albums:albumId?[{id:"jamendo:"+albumId,title:x.album_name||"Single",year:x.releasedate?Number(String(x.releasedate).slice(0,4)):null,genre:null,coverUri:x.album_image||null,trackCount:null,artists:[],version:null}]:[],available:!!x.audio,streamable:!!x.audio,downloadable:x.audiodownload_allowed===true,licenseUrl:x.license_ccurl||null,sourceUrl:x.shareurl||x.shorturl||null,explicit:false,liked:false,offline:false,chartPosition:null,chartProgress:null};
+}
+async function jamendoSearch(q:string,limit=25){
+ if(!Deno.env.get("JAMENDO_CLIENT_ID"))return [];
+ const rows=await jamendoRequest("/tracks/?search="+encodeURIComponent(q)+"&limit="+limit+"&imagesize=500&audioformat=mp32&type=single+albumtrack&include=licenses");
+ return rows.map(jamendoTrack).filter(Boolean);
+}
+
 async function itunesSearch(term:string,entity:string,limit=25){
  const url="https://itunes.apple.com/search?term="+encodeURIComponent(term)+"&entity="+encodeURIComponent(entity)+"&limit="+limit+"&country=UZ";
  const response=await fetch(url,{headers:{"accept":"application/json"},signal:AbortSignal.timeout(12000)});
@@ -94,23 +120,31 @@ async function run(path,u,token,body,method="GET"){
   const settled=await Promise.allSettled([
    ym("/search?type=all&text="+encodeURIComponent(q)+"&page="+page,token),
    audiusSearch(q,25),
-   itunesSearch(q,"song",25)
+   itunesSearch(q,"song",25),
+   jamendoSearch(q,25)
   ]);
   const y=settled[0].status==="fulfilled"?settled[0].value:null;
   const audius=settled[1].status==="fulfilled"?settled[1].value:[];
   const apple=settled[2].status==="fulfilled"?settled[2].value.map(appleTrack):[];
+  const jamendo=settled[3].status==="fulfilled"?settled[3].value:[];
   const yTracks=(y?.tracks?.results||[]).map(track).filter((x:any)=>x&&x.available).map((x:any)=>({...x,source:"yandex",provider:"yandex"}));
-  const tracks=[...yTracks,...audius,...apple];
+  const tracks=[...yTracks,...audius,...jamendo,...apple];
   const albums=(y?.albums?.results||[]).map(album).filter(Boolean);
   const artists=(y?.artists?.results||[]).map(artist).filter(Boolean);
   const playlists=(y?.playlists?.results||[]).map((p:any)=>({id:id(p.uid??p.kind),title:p.title||"Плейлист",coverUri:p.cover?.uri??p.ogImage??null,trackCount:p.trackCount??null,ownerName:p.owner?.name??null})).filter((p:any)=>p.id);
-  const sources=[...(y?["yandex"]:[]),...(settled[1].status==="fulfilled"?["audius"]:[]),...(settled[2].status==="fulfilled"?["apple"]:[])];
+  const sources=[...(y?["yandex"]:[]),...(settled[1].status==="fulfilled"?["audius"]:[]),...(settled[2].status==="fulfilled"?["apple"]:[]),...(settled[3].status==="fulfilled"&&Deno.env.get("JAMENDO_CLIENT_ID")?["jamendo"]:[])];
   if(!sources.length){const failure=settled.find((x:any)=>x.status==="rejected") as PromiseRejectedResult|undefined;throw(failure?.reason||new Error("Все музыкальные каталоги недоступны."));}
   return{query:q,page,hasMore:yTracks.length>=15,tracks,albums,artists,playlists,sources,partial:sources.length<3,source:"unified"};
  }
  if(path==="/api/search/suggest"){const q=u.searchParams.get("q")||"";if(q.trim().length<2)return{suggestions:[]};const v=await ym("/search/suggest?part="+encodeURIComponent(q),token);return{suggestions:(v.suggestions||[]).filter((x:any)=>typeof x==="string").slice(0,8)};}
  if(path.startsWith("/api/stream-meta/")){
   const tid=decodeURIComponent(path.slice("/api/stream-meta/".length));
+  if(tid.startsWith("jamendo:")){
+   if(Deno.env.get("JAMENDO_STREAMING_APPROVED")!=="true")throw Object.assign(new Error("Воспроизведение Jamendo ожидает подтверждения условий лицензирования для AURIX."),{status:403});
+   const rows=await jamendoRequest("/tracks/?id="+encodeURIComponent(tid.slice(8))+"&limit=1&imagesize=500&audioformat=mp32&include=licenses");
+   const item=rows[0];if(!item?.audio)throw Object.assign(new Error("Трек Jamendo недоступен для воспроизведения."),{status:404});
+   return{streamUrl:item.audio,isPreview:false,codec:"mp3",offline:false,provider:"jamendo",licenseUrl:item.license_ccurl||null,sourceUrl:item.shareurl||item.shorturl||null};
+  }
   if(tid.startsWith("audius:")){const aid=encodeURIComponent(tid.slice(7));return{streamUrl:AUDIUS_API+"/tracks/"+aid+"/stream?app_name=AURIX",isPreview:false,codec:"mp3",offline:false,provider:"audius",downloadable:false};}
   if(!tid.startsWith("itunes:"))throw Object.assign(new Error("Полный поток для этого источника не подключён."),{status:501});
   const rows=await itunesLookup(tid,"song");const item=rows.find((x:any)=>x.wrapperType==="track");
@@ -119,6 +153,7 @@ async function run(path,u,token,body,method="GET"){
  }
  if(path.startsWith("/api/download-meta/")){
   const tid=decodeURIComponent(path.slice("/api/download-meta/".length));
+  if(tid.startsWith("jamendo:"))throw Object.assign(new Error("Офлайн-загрузка Jamendo отключена условиями API для приложений."),{status:403});
   if(!tid.startsWith("audius:"))throw Object.assign(new Error("Скачивание для этого источника не подключено."),{status:501});
   const aid=encodeURIComponent(tid.slice(7));const rows=await audiusRequest("/tracks/"+aid);const item=Array.isArray(rows)?rows[0]:rows;
   if(!(item?.is_downloadable??item?.downloadable??item?.has_downloads))throw Object.assign(new Error("Автор не разрешил скачивание этого трека."),{status:403});
