@@ -65,10 +65,10 @@ jobs:
               html = html.replace(f'src="/{name}"', f'src="./{name}"')
           tg = '<script src="https://telegram.org/js/telegram-web-app.js?65"></script>'
           if tg not in html:
-              html = html.replace("</head>", tg + "\\n</head>", 1)
+              html = html.replace("</head>", tg + "\n</head>", 1)
           bridge = '<script src="./aurix-web-bridge.js"></script>'
           if bridge not in html:
-              html = html.replace("</body>", bridge + "\\n</body>", 1)
+              html = html.replace("</body>", bridge + "\n</body>", 1)
 
           # app.js computes the API endpoint immediately at evaluation time.
           # Load the Supabase URL/key config before app.js so it never builds
@@ -78,7 +78,7 @@ jobs:
           if html.count(app_script) != 1 or html.count(config_script) != 1:
               raise SystemExit("Expected exactly one app.js and supabase-config.js script tag")
           html = html.replace(app_script, "", 1)
-          html = html.replace(config_script, config_script + "\\n  " + app_script, 1)
+          html = html.replace(config_script, config_script + "\n  " + app_script, 1)
           if html.index(config_script) > html.index(app_script):
               raise SystemExit("Supabase config must load before app.js")
           import os
@@ -86,7 +86,7 @@ jobs:
           for attr, asset in (("href", "styles.css"), ("src", "shader.js"), ("src", "app.js"),
                               ("src", "supabase-config.js"), ("src", "aurix-auth.js"),
                               ("src", "aurix-subscriptions.js"), ("src", "aurix-web-bridge.js")):
-              html = html.replace(f'{attr}="./{asset}"', f'{attr}="./{asset}?v={asset_version}')
+              html = html.replace(f'{attr}="./{asset}"', f'{attr}="./{asset}?v={asset_version}"')
           p.write_text(html, encoding="utf-8")
 
           auth = Path("public/aurix-auth.js")
