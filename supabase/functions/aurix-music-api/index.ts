@@ -15,7 +15,7 @@ async function itunesSearch(term:string,entity:string,limit=25){
 }
 async function itunesLookup(id:string,entity?:string){
  const numeric=id.replace(/^itunes:/,"");
- if(!/^\\d+$/.test(numeric))throw Object.assign(new Error("Invalid Apple catalog ID"),{status:400});
+ if(!/^\d+$/.test(numeric))throw Object.assign(new Error("Invalid Apple catalog ID"),{status:400});
  const suffix=entity?"&entity="+encodeURIComponent(entity):"";
  const response=await fetch("https://itunes.apple.com/lookup?id="+encodeURIComponent(numeric)+suffix+"&country=UZ",{headers:{"accept":"application/json"},signal:AbortSignal.timeout(12000)});
  if(!response.ok)throw new Error("Apple catalog lookup HTTP "+response.status);
