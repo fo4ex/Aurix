@@ -195,6 +195,7 @@ jobs:
           PY
 
           node --check public/aurix-required-auth.js
+          node --check public/aurix-welcome.js
           grep -q './aurix-required-auth.js' public/index.html
           grep -q './styles.css' public/index.html
           echo "Mandatory Yandex Music login guard, SVG fallbacks, and Pages-relative asset paths installed."
