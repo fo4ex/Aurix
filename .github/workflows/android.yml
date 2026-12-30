@@ -101,6 +101,11 @@ jobs:
             --manifest-path "$RUST_MANIFEST" \
             | jq -r '.workspace_root')"
 
+          if [ ! -d "$ANDROID_ROOT/app" ]; then
+            echo "::error::Android app module not found"
+            exit 1
+          fi
+
           echo "android_root=$ANDROID_ROOT" >> "$GITHUB_OUTPUT"
           echo "rust_root=$RUST_ROOT" >> "$GITHUB_OUTPUT"
 
@@ -157,6 +162,37 @@ jobs:
             target/armv7-linux-androideabi/release/libym_liquid.so \
             "$JNI_LIBS/armeabi-v7a/libym_liquid.so"
 
+          echo "Installed native libraries:"
+          find "$JNI_LIBS" -type f -name '*.so' -ls
+
+          test -s "$JNI_LIBS/arm64-v8a/libym_liquid.so"
+          test -s "$JNI_LIBS/armeabi-v7a/libym_liquid.so"
+
+      - name: Configure native library packaging
+        working-directory: ${{ steps.project.outputs.android_root }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cat > "$RUNNER_TEMP/aurix-native.init.gradle" <<'GRADLE'
+          allprojects {
+              afterEvaluate { p ->
+                  if (p.plugins.hasPlugin("com.android.application")) {
+                      def androidExt = p.extensions.findByName("android")
+                      if (androidExt != null) {
+                          def mainSourceSet = androidExt.sourceSets.getByName("main")
+                          mainSourceSet.jniLibs.srcDirs = [
+                              p.file("src/main/jniLibs")
+                          ]
+                          println("AURIX JNI LIBS: " + mainSourceSet.jniLibs.srcDirs)
+                      }
+                  }
+              }
+          }
+          GRADLE
+
+          echo "Gradle native library configuration created."
+
       - name: Build Android APK
         working-directory: ${{ steps.project.outputs.android_root }}
         shell: bash
@@ -165,9 +201,13 @@ jobs:
 
           if [ -f gradlew ]; then
             chmod +x gradlew
-            ./gradlew --no-daemon clean assembleRelease
+            ./gradlew --no-daemon \
+              -I "$RUNNER_TEMP/aurix-native.init.gradle" \
+              clean assembleRelease
           else
-            gradle --no-daemon clean assembleRelease
+            gradle --no-daemon \
+              -I "$RUNNER_TEMP/aurix-native.init.gradle" \
+              clean assembleRelease
           fi
 
       - name: Verify APK
@@ -184,17 +224,29 @@ jobs:
             exit 1
           fi
 
-          echo "APK file found:"
+          echo "APK file:"
           ls -lh "$APK"
 
           echo "Checking APK archive..."
           unzip -tq "$APK"
 
           echo "Native libraries inside APK:"
-          unzip -l "$APK" | grep -E \
-            'lib/(arm64-v8a|armeabi-v7a)/libym_liquid\.so'
+          unzip -Z1 "$APK" | grep '^lib/.*\.so$' || true
 
-          echo "APK verification completed"
+          APK_ENTRIES="$(unzip -Z1 "$APK")"
+
+          if ! grep -Fxq "lib/arm64-v8a/libym_liquid.so" <<< "$APK_ENTRIES"; then
+            echo "::error::arm64-v8a libym_liquid.so is missing from APK"
+            exit 1
+          fi
+
+          if ! grep -Fxq "lib/armeabi-v7a/libym_liquid.so" <<< "$APK_ENTRIES"; then
+            echo "::error::armeabi-v7a libym_liquid.so is missing from APK"
+            exit 1
+          fi
+
+          echo "Both native libraries verified."
+          echo "APK verification completed."
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
