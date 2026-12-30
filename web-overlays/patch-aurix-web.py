@@ -151,5 +151,67 @@ replace_once("""  async function downloadTrack(track, sourceBtn = null) {
     }
     if (state.settings.wifiOnlyDownload && net === "cellular") {""", "authorized Audius browser downloads");
 
+
+replace_once("""    updateNextVibeArtists();
+  }
+
+  function applyCollectionData""", """    updateNextVibeArtists();
+    loadRegionalCatalog();
+  }
+
+  async function loadRegionalCatalog(force = false) {
+    const host = $("view-home");
+    if (!host) return;
+    let root = $("aurix-regional-catalog");
+    if (!root) {
+      root = document.createElement("section");
+      root.id = "aurix-regional-catalog";
+      root.className = "sec";
+      root.innerHTML = '<div class="sec-head"><h2>Музыка мира</h2><button type="button" class="sec-action" id="aurix-regional-reload">Обновить</button></div><div id="aurix-regional-content"><div class="empty-msg">Загружаем подборки…</div></div>';
+      const chart = $("chart-list")?.closest(".sec");
+      if (chart) chart.insertAdjacentElement("afterend", root);
+      else host.appendChild(root);
+      $("aurix-regional-reload")?.addEventListener("click", () => loadRegionalCatalog(true));
+    }
+    if (root.dataset.loading === "1" || (root.dataset.loaded === "1" && !force)) return;
+    root.dataset.loading = "1";
+    const content = $("aurix-regional-content");
+    content.innerHTML = '<div class="empty-msg">Загружаем музыку из разных регионов…</div>';
+    try {
+      const result = await api("/api/regional");
+      if (!result.ok || !Array.isArray(result.data?.sections)) throw new Error(result.data?.error || "Каталог регионов временно недоступен");
+      content.replaceChildren();
+      const sections = result.data.sections.filter(section => Array.isArray(section.tracks) && section.tracks.length);
+      if (!sections.length) {
+        content.innerHTML = '<div class="empty-msg">Пока нет доступных треков. Попробуйте обновить позже.</div>';
+        return;
+      }
+      sections.forEach(section => {
+        const block = document.createElement("div");
+        block.className = "aurix-region-block";
+        block.style.marginTop = "14px";
+        const heading = document.createElement("h3");
+        heading.textContent = section.name || section.id || "Музыка";
+        heading.style.cssText = "font-size:16px;margin:0 0 8px";
+        const card = document.createElement("div");
+        card.className = "lg lg-list-card";
+        card.style.borderRadius = "18px";
+        const body = document.createElement("div");
+        body.className = "lg-body track-list";
+        card.appendChild(body);
+        block.append(heading, card);
+        content.appendChild(block);
+        renderTrackRows(body, section.tracks, { source: section.name || "Музыка мира" });
+      });
+      root.dataset.loaded = "1";
+    } catch (error) {
+      content.textContent = error?.message || "Не удалось загрузить региональный каталог.";
+    } finally {
+      root.dataset.loading = "0";
+    }
+  }
+
+  function applyCollectionData""", "regional catalog UI");
+
 p.write_text(s, encoding="utf-8")
 print("AURIX web API, cover routing, and provider error-state patch applied.")
