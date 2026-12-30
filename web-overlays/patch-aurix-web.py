@@ -115,5 +115,7 @@ replace_once("""    if (!res.ok || !res.data || res.data.offline) {
     }
 """, "distinguish provider errors from offline");
 
+replace_once("""    const fullStreamUrl = `${window.location.origin}${meta.streamUrl}`;""", """    const fullStreamUrl = /^https?:\\/\\//i.test(meta.streamUrl) ? meta.streamUrl : `${window.location.origin}${meta.streamUrl}`;""", "absolute preview URLs")
+
 p.write_text(s, encoding="utf-8")
 print("AURIX web API, cover routing, and provider error-state patch applied.")
