@@ -54,6 +54,7 @@ jobs:
 
           mkdir -p public
           cp -a "$UI_ROOT"/. public/
+          cp web-overlays/aurix-web-bridge.js public/aurix-web-bridge.js
 
           # GitHub Pages hosts this project under /Aurix/, so static assets
           # must use relative URLs instead of domain-root paths.
@@ -67,13 +68,26 @@ jobs:
           tg = '<script src="https://telegram.org/js/telegram-web-app.js?65"></script>'
           if tg not in html:
               html = html.replace("</head>", tg + "\\n</head>", 1)
+          bridge = '<script src="./aurix-web-bridge.js"></script>'
+          if bridge not in html:
+              html = html.replace("</body>", bridge + "\\n</body>", 1)
           p.write_text(html, encoding="utf-8")
+
+          auth = Path("public/aurix-auth.js")
+          auth_text = auth.read_text(encoding="utf-8")
+          auth_text = auth_text.replace(
+              'const AUTH_REDIRECT = "aurix://auth/callback";',
+              'const AUTH_REDIRECT = typeof window.AndroidBridge !== "undefined" ? "aurix://auth/callback" : (window.location.origin + window.location.pathname);'
+          )
+          auth.write_text(auth_text, encoding="utf-8")
+
           required = [
               'href="./styles.css"',
               'src="./shader.js"',
               'src="./app.js"',
               'src="./aurix-auth.js"',
               'telegram-web-app.js',
+              'aurix-web-bridge.js',
               'id="view-home"',
               'id="view-search"',
               'id="view-collection"',
@@ -82,13 +96,16 @@ jobs:
           for item in required:
               if item not in html:
                   raise SystemExit(f"Full AURIX UI verification failed: {item}")
-          print("Full AURIX UI verified: home, search, collection, audio player, styles and auth.")
+          if 'window.location.origin + window.location.pathname' not in auth_text:
+              raise SystemExit("Browser OAuth callback URL was not configured")
+          print("Full AURIX UI verified: home, search, collection, player, Telegram bridge and web OAuth callback.")
           PY
 
           node --check public/app.js
           node --check public/shader.js
           node --check public/aurix-auth.js
           node --check public/aurix-subscriptions.js
+          node --check public/aurix-web-bridge.js
           test -s public/styles.css
           test -s public/supabase-config.js
           echo "Published full frontend:"
