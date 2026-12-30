@@ -99,7 +99,7 @@ jobs:
 
           required = [
               'href="./styles.css?v=', 'src="./shader.js?v=', 'src="./app.js?v=',
-              'src="./aurix-auth.js"', 'telegram-web-app.js', 'aurix-web-bridge.js',
+              'src="./aurix-auth.js?v=', 'src="./aurix-subscriptions.js?v=', 'src="./aurix-web-bridge.js?v=', 'telegram-web-app.js', 'aurix-web-bridge.js',
               'id="view-home"', 'id="view-search"', 'id="view-collection"', 'id="web-audio"',
           ]
           for item in required:
