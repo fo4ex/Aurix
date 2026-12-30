@@ -46,6 +46,18 @@ replace_once("""  async function api(path, opts = {}) {
     }
   }
 """, "API gateway")
+replace_once('  const MUSIC_TOKEN_KEY = "aurix_yandex_music_token_v1";', """  const MUSIC_TOKEN_KEY = "aurix_yandex_music_token_v1";
+  async function fetchLocalState(path, opts = {}) {
+    const key = "aurix_local_state:" + path;
+    const method = String(opts.method || "GET").toUpperCase();
+    if (["POST", "PUT", "PATCH"].includes(method)) {
+      const value = opts.body || "{}";
+      try { JSON.parse(value); localStorage.setItem(key, value); }
+      catch { return new Response(JSON.stringify({ error: "Invalid local state" }), { status: 400, headers: { "Content-Type": "application/json" } }); }
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return new Response(localStorage.getItem(key) || "{}", { status: 200, headers: { "Content-Type": "application/json" } });
+  }""", "local settings and playback state");
 replace_once("""    // Put the complete CDN URI in a query parameter. Yandex cover paths contain
     // percent placeholders (%%) and long slash-separated paths; a wildcard path
     // can be decoded inconsistently by WebView/HTTP routers.
@@ -74,8 +86,8 @@ replace_once("""  function startOAuthLogin() {
     if (isAndroidNative() && window.AndroidBridge.openOAuthLogin) window.AndroidBridge.openOAuthLogin();
     else $("token-modal").classList.add("open");
   }""", "web login fallback")
-replace_once('fetch("/api/settings", {', 'fetch(musicApiUrl("/api/settings"), {', "settings endpoint")
-replace_once('fetch("/api/playback-state", {', 'fetch(musicApiUrl("/api/playback-state"), {', "playback endpoint")
+replace_once('fetch("/api/settings", {', 'fetchLocalState("/api/settings", {', "settings endpoint")
+replace_once('fetch("/api/playback-state", {', 'fetchLocalState("/api/playback-state", {', "playback endpoint")
 replace_once('fetch(`/api/prefetch/${encodeURIComponent(nextTrackObj.id)}?net=${net}`, { method: "POST" }).catch(() => {});', 'api(`/api/prefetch/${encodeURIComponent(nextTrackObj.id)}?net=${net}`, { method: "POST" });', "prefetch endpoint")
 replace_once('    $("btn-token-device").addEventListener("click", openDeviceAuthModal);', '    $("btn-token-device").addEventListener("click", openDeviceAuthModal);\n    if (!isAndroidNative()) { $("btn-token-device").classList.add("hidden"); $("btn-token-device").disabled = true; }', "hide unsupported web device auth")
 
