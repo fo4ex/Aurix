@@ -55,10 +55,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ARCHIVE="$(find . -type f -iname 'AURIX-source-auth-fixed-final.zip' -print -quit)"
+          ARCHIVE="$(find . -type f -iname 'AURIX-release-candidate-next.zip' -print -quit)"
 
           if [ -z "$ARCHIVE" ]; then
             echo "Source archive not found"
+            echo "Expected: AURIX-release-candidate-next.zip"
             find . -type f -iname '*.zip'
             exit 1
           fi
