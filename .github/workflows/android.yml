@@ -61,6 +61,16 @@ jobs:
           unzip -q "$ARCHIVE" -d extracted
           find extracted -maxdepth 5 -type f | head -n 200
 
+      - name: Keep Android auth in persistent native storage
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s extracted/ui/app.js
+          python3 web-overlays/patch-android-auth-persistence.py
+          node --check extracted/ui/app.js
+          grep -q 'return isAndroidNative() ? path :' extracted/ui/app.js
+          echo "Android auth now uses Rust auth.json, not port-scoped WebView localStorage."
+
       - name: Locate Android and Rust projects
         shell: bash
         run: |
