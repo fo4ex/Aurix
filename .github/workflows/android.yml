@@ -22,7 +22,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y unzip zip curl wget git
+          sudo apt-get install -y unzip zip curl wget git jq
 
       - name: Setup Java
         uses: actions/setup-java@v5
@@ -32,12 +32,11 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
-        with:
-          packages: platform-tools
 
       - name: Install Android SDK and NDK
         run: |
           sdkmanager --install \
+            "platform-tools" \
             "platforms;android-34" \
             "build-tools;34.0.0" \
             "ndk;26.3.11579264"
@@ -55,11 +54,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ARCHIVE="$(find . -type f -iname 'AURIX-release-candidate-next.zip' -print -quit)"
+          ARCHIVE="$(find . -maxdepth 2 -type f \
+            -iname 'AURIX-miniapp-social-release-candidate.zip' \
+            -print -quit)"
 
           if [ -z "$ARCHIVE" ]; then
-            echo "Source archive not found"
-            echo "Expected: AURIX-release-candidate-next.zip"
+            echo "AURIX source archive not found"
             find . -type f -iname '*.zip'
             exit 1
           fi
@@ -71,26 +71,34 @@ jobs:
           mkdir -p extracted
           unzip -q "${{ steps.source.outputs.archive }}" -d extracted
 
-      - name: Locate Android project
+      - name: Locate Android and Rust projects
         id: project
         shell: bash
         run: |
           set -euo pipefail
 
-          SETTINGS="$(find extracted -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
+          SETTINGS="$(find extracted -type f \
+            \( -name settings.gradle -o -name settings.gradle.kts \) \
+            -print -quit)"
 
-          if [ -z "$SETTINGS" ]; then
-            echo "Android settings file not found"
-            find extracted -maxdepth 6 -type f | head -200
+          RUST_MANIFEST="$(find extracted -path '*/rust/ym-android/Cargo.toml' \
+            -print -quit)"
+
+          if [ -z "$SETTINGS" ] || [ -z "$RUST_MANIFEST" ]; then
+            echo "Android or Rust project not found"
+            find extracted -maxdepth 5 -type f | head -200
             exit 1
           fi
 
-          ROOT="$(dirname "$SETTINGS")"
-          echo "root=$ROOT" >> "$GITHUB_OUTPUT"
-          echo "Android root: $ROOT"
+          ANDROID_ROOT="$(dirname "$SETTINGS")"
+          RUST_ROOT="$(cargo metadata --no-deps --format-version 1 \
+            --manifest-path "$RUST_MANIFEST" | jq -r '.workspace_root')"
+
+          echo "android_root=$ANDROID_ROOT" >> "$GITHUB_OUTPUT"
+          echo "rust_root=$RUST_ROOT" >> "$GITHUB_OUTPUT"
 
       - name: Build Rust native libraries
-        working-directory: ${{ steps.project.outputs.root }}/..
+        working-directory: ${{ steps.project.outputs.rust_root }}
         shell: bash
         env:
           ANDROID_NDK_VERSION: 26.3.11579264
@@ -109,30 +117,35 @@ jobs:
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$A64"
           export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$ARM"
 
-          env "CC_aarch64-linux-android=$A64" \
-              "CXX_aarch64-linux-android=$TOOLCHAIN/aarch64-linux-android23-clang++" \
-              "AR_aarch64-linux-android=$TOOLCHAIN/llvm-ar" \
-              cargo build --locked --release -p ym-android --target aarch64-linux-android
+          env \
+            "CC_aarch64-linux-android=$A64" \
+            "CXX_aarch64-linux-android=$TOOLCHAIN/aarch64-linux-android23-clang++" \
+            "AR_aarch64-linux-android=$TOOLCHAIN/llvm-ar" \
+            cargo build --locked --release \
+              -p ym-android --target aarch64-linux-android
 
-          env "CC_armv7-linux-androideabi=$ARM" \
-              "CXX_armv7-linux-androideabi=$TOOLCHAIN/armv7a-linux-androideabi23-clang++" \
-              "AR_armv7-linux-androideabi=$TOOLCHAIN/llvm-ar" \
-              cargo build --locked --release -p ym-android --target armv7-linux-androideabi
+          env \
+            "CC_armv7-linux-androideabi=$ARM" \
+            "CXX_armv7-linux-androideabi=$TOOLCHAIN/armv7a-linux-androideabi23-clang++" \
+            "AR_armv7-linux-androideabi=$TOOLCHAIN/llvm-ar" \
+            cargo build --locked --release \
+              -p ym-android --target armv7-linux-androideabi
 
-          JNI_LIBS="android/app/src/main/jniLibs"
+          ANDROID_ROOT="${{ steps.project.outputs.android_root }}"
+          JNI_LIBS="$ANDROID_ROOT/app/src/main/jniLibs"
+
           mkdir -p "$JNI_LIBS/arm64-v8a" "$JNI_LIBS/armeabi-v7a"
 
-          install -m 0644 target/aarch64-linux-android/release/libym_liquid.so \
+          install -m 0644 \
+            target/aarch64-linux-android/release/libym_liquid.so \
             "$JNI_LIBS/arm64-v8a/libym_liquid.so"
 
-          install -m 0644 target/armv7-linux-androideabi/release/libym_liquid.so \
+          install -m 0644 \
+            target/armv7-linux-androideabi/release/libym_liquid.so \
             "$JNI_LIBS/armeabi-v7a/libym_liquid.so"
 
-          ls -lh "$JNI_LIBS/arm64-v8a/libym_liquid.so"
-          ls -lh "$JNI_LIBS/armeabi-v7a/libym_liquid.so"
-
       - name: Build Android APK
-        working-directory: ${{ steps.project.outputs.root }}
+        working-directory: ${{ steps.project.outputs.android_root }}
         shell: bash
         run: |
           set -euo pipefail
@@ -144,34 +157,21 @@ jobs:
             gradle --no-daemon clean assembleRelease
           fi
 
-      - name: Verify native libraries in APK
-        working-directory: ${{ steps.project.outputs.root }}
+      - name: Verify APK
+        working-directory: ${{ steps.project.outputs.android_root }}
         run: |
           set -euo pipefail
 
           APK="app/build/outputs/apk/release/app-release.apk"
           test -f "$APK"
 
-          unzip -l "$APK" | grep -E 'lib/(arm64-v8a|armeabi-v7a)/libym_liquid\.so'
-
-      - name: Find APK
-        id: apk
-        run: |
-          set -euo pipefail
-
-          APK="$(find extracted -type f -path '*/build/outputs/apk/release/*.apk' -print -quit)"
-
-          if [ -z "$APK" ]; then
-            echo "APK not generated"
-            exit 1
-          fi
-
-          echo "path=$APK" >> "$GITHUB_OUTPUT"
+          unzip -l "$APK" | grep -E \
+            'lib/(arm64-v8a|armeabi-v7a)/libym_liquid\.so'
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: AURIX-APK
-          path: ${{ steps.apk.outputs.path }}
+          path: ${{ steps.project.outputs.android_root }}/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
