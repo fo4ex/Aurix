@@ -79,17 +79,25 @@ const REGIONAL_SEEDS=[
 ];
 function uniqueTracks(items:any[]){const seen=new Set<string>();return items.filter(x=>{const key=String(x.title||"").toLowerCase().replace(/[^\\p{L}\\p{N}]/gu,"")+"|"+String(x.artists?.[0]?.name||"").toLowerCase();if(!key||seen.has(key))return false;seen.add(key);return true;});}
 async function regionalCatalog(){
+ const providerUsed=new Set<string>();
  const sections=await Promise.all(REGIONAL_SEEDS.map(async region=>{
   const batches=await Promise.all(region.queries.map(async q=>{
-   const results=await Promise.allSettled([audiusSearch(q,8),itunesSearch(q,"song",8),ym("/search?type=all&text="+encodeURIComponent(q)+"&page=0", "")]);
-   const a=results[0].status==="fulfilled"?results[0].value:[];
-   const apple=results[1].status==="fulfilled"?results[1].value.map(appleTrack):[];
-   const y=results[2].status==="fulfilled"?((results[2].value?.tracks?.results||[]).map(track).filter(Boolean).map((t:any)=>({...t,source:"yandex",provider:"yandex"}))):[];
-   return [...y,...a,...apple];
+   const results=await Promise.allSettled([
+    audiusSearch(q,12),
+    jamendoSearch(q,12),
+    ym("/search?type=all&text="+encodeURIComponent(q)+"&page=0","")
+   ]);
+   const audius=results[0].status==="fulfilled"?results[0].value:[];
+   const jamendo=results[1].status==="fulfilled"?results[1].value:[];
+   const y=results[2].status==="fulfilled"?((results[2].value?.tracks?.results||[]).map(track).filter(Boolean).map((t:any)=>({...t,source:"yandex",provider:"yandex",streamable:true}))):[];
+   if(results[0].status==="fulfilled")providerUsed.add("audius");
+   if(results[1].status==="fulfilled"&&Deno.env.get("JAMENDO_CLIENT_ID")&&Deno.env.get("JAMENDO_STREAMING_APPROVED")==="true")providerUsed.add("jamendo");
+   if(results[2].status==="fulfilled")providerUsed.add("yandex");
+   return [...y,...audius,...jamendo].filter((t:any)=>t&&t.streamable===true&&t.available!==false);
   }));
   return{id:region.id,name:region.name,tracks:uniqueTracks(batches.flat()).slice(0,36)};
  }));
- return{sections,focus:["US","CIS","Central Asia"],sources:["yandex","audius","apple"],notice:"Доступность полного воспроизведения зависит от прав и возможностей каждого источника."};
+ return{sections,sources:Array.from(providerUsed),focus:["US","CIS","Central Asia"],notice:"В каталоге показаны только треки с подключённым полноценным потоком. Превью Apple Music исключены."};
 }
 async function fallbackCatalogSearch(q:string,page:number){
  const [songs,albums,artists]=await Promise.all([
