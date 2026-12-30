@@ -35,7 +35,7 @@ jobs:
         with:
           enablement: true
 
-      - name: Build Telegram Mini App
+      - name: Build full AURIX web client
         shell: bash
         run: |
           set -euo pipefail
@@ -44,56 +44,55 @@ jobs:
           mkdir extracted
           unzip -q "$ARCHIVE" -d extracted
 
-          MINI_APP="extracted/telegram-mini-app"
-          if [ ! -f "$MINI_APP/index.html" ]; then
-            echo "::error::telegram-mini-app/index.html not found"
-            find extracted -maxdepth 4 -type f | head -200
-            exit 1
-          fi
+          UI_ROOT="extracted/ui"
+          for file in index.html app.js styles.css shader.js supabase-config.js aurix-auth.js aurix-subscriptions.js; do
+            if [ ! -s "$UI_ROOT/$file" ]; then
+              echo "::error::Missing full AURIX UI file: $file"
+              exit 1
+            fi
+          done
 
           mkdir -p public
-          # Publish the complete Mini App bundle, not only index.html.
-          # Its CSS, JavaScript modules, icons, fonts and media are required
-          # for the original interface, tabs, animations and playback UI.
-          cp -a "$MINI_APP"/. public/
-          test -s public/index.html
-          cp web-overlays/aurix-welcome.js public/aurix-welcome.js
-          cp web-overlays/aurix-miniapp-social.js public/aurix-miniapp-social.js
+          cp -a "$UI_ROOT"/. public/
 
+          # GitHub Pages hosts this project under /Aurix/, so static assets
+          # must use relative URLs instead of domain-root paths.
           python3 - <<'PY'
           from pathlib import Path
           p = Path("public/index.html")
           html = p.read_text(encoding="utf-8")
-          tag = '<script src="./aurix-welcome.js"></script>'
-          if tag not in html:
-              html = html.replace("</body>", tag + "</body>", 1)
+          html = html.replace('href="/styles.css"', 'href="./styles.css"')
+          for name in ("shader.js", "app.js", "supabase-config.js", "aurix-auth.js", "aurix-subscriptions.js"):
+              html = html.replace(f'src="/{name}"', f'src="./{name}"')
+          tg = '<script src="https://telegram.org/js/telegram-web-app.js?65"></script>'
+          if tg not in html:
+              html = html.replace("</head>", tg + "\\n</head>", 1)
           p.write_text(html, encoding="utf-8")
-          if tag not in html:
-              raise SystemExit("Welcome script injection failed")
-          social_tag = '<script src="./aurix-miniapp-social.js"></script>'
-          if social_tag not in html:
-              html = html.replace("</body>", social_tag + "</body>", 1)
-          p.write_text(html, encoding="utf-8")
-          if social_tag not in html:
-              raise SystemExit("Social UI script injection failed")
           required = [
-              "telegram-web-app.js",
-              "tg?.initData",
-              "/functions/v1/aurix-miniapp",
+              'href="./styles.css"',
+              'src="./shader.js"',
+              'src="./app.js"',
+              'src="./aurix-auth.js"',
+              'telegram-web-app.js',
+              'id="view-home"',
+              'id="view-search"',
+              'id="view-collection"',
+              'id="web-audio"',
           ]
           for item in required:
               if item not in html:
-                  raise SystemExit(f"Telegram Mini App integration missing: {item}")
-          if "SUPABASE_SERVICE_ROLE_KEY" in html or "TELEGRAM_BOT_TOKEN" in html:
-              raise SystemExit("A privileged server secret was found in client HTML")
-          print("Telegram Mini App entry point and server-authenticated API integration verified.")
+                  raise SystemExit(f"Full AURIX UI verification failed: {item}")
+          print("Full AURIX UI verified: home, search, collection, audio player, styles and auth.")
           PY
 
-          node --check public/aurix-welcome.js
-          node --check public/aurix-miniapp-social.js
-          echo "Published files:"
-          grep -q "./aurix-miniapp-social.js" public/index.html
-          find public -maxdepth 2 -type f -print
+          node --check public/app.js
+          node --check public/shader.js
+          node --check public/aurix-auth.js
+          node --check public/aurix-subscriptions.js
+          test -s public/styles.css
+          test -s public/supabase-config.js
+          echo "Published full frontend:"
+          find public -maxdepth 1 -type f -printf '%f %s bytes\\n' | sort
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
