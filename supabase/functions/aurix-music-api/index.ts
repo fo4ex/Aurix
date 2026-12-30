@@ -142,6 +142,35 @@ async function yandexOAuthCallback(route:URL){
  }
 }
 
+
+async function fallbackHomeCatalog(){
+ const queries=["Uzbek pop","Central Asian music","pop hits","electronic music"];
+ const batches=await Promise.all(queries.map(async q=>{
+  const results=await Promise.allSettled([audiusSearch(q,12),jamendoSearch(q,12)]);
+  const audius=results[0].status==="fulfilled"?results[0].value:[];
+  const jamendo=results[1].status==="fulfilled"?results[1].value:[];
+  return [...audius,...jamendo].filter((t:any)=>t&&t.streamable===true&&t.available!==false);
+ }));
+ const chartTracks=uniqueTracks(batches.flat()).slice(0,36).map((t:any,i)=>({...t,chartPosition:i+1}));
+ const sources:string[]=[];
+ if(chartTracks.some((t:any)=>t.provider==="audius"))sources.push("audius");
+ if(chartTracks.some((t:any)=>t.provider==="jamendo"))sources.push("jamendo");
+ return{
+  chartTitle:"Подборка AURIX",
+  chartTracks,
+  newReleases:[],
+  personalPlaylists:[],
+  vibeTracks:[],
+  vibeSessionId:null,
+  vibeBatchId:null,
+  vibePromoBan:false,
+  partial:true,
+  fallback:true,
+  sources,
+  providerNotice:"Каталог Яндекс Музыки временно недоступен. Показаны доступные альтернативные треки."
+ };
+}
+
 async function run(path,u,token,body,method="GET"){
  if(path==="/api/health")return{ok:true,service:"aurix-music-api"};
  if(path==="/api/auth/yandex/start"&&method==="POST")return await yandexOAuthStart(body);
@@ -280,7 +309,7 @@ async function run(path,u,token,body,method="GET"){
  }
  if(path.startsWith("/api/playlist/")){const parts=path.slice("/api/playlist/".length).split("/").filter(Boolean);if(parts.length!==2)throw Object.assign(new Error("Playlist route expects owner and kind"),{status:400});const owner=decodeURIComponent(parts[0]),kind=decodeURIComponent(parts[1]);const v=await ym("/users/"+encodeURIComponent(owner)+"/playlists/"+encodeURIComponent(kind),token);const p=v.playlist??v;const volumes=p.tracks? [p.tracks] : (p.volumes||[]);return{uid:owner,kind:id(p.kind??kind),id:id(p.kind??kind),title:p.title||"Плейлист",coverUri:p.cover?.uri??p.ogImage??null,trackCount:p.trackCount??null,revision:p.revision??1,ownerName:p.owner?.name??null,description:p.description??null,tracks:volumes.flat().map((x:any)=>track(x.track??x)).filter(Boolean)};}
  if(path.startsWith("/api/album/")&&path.endsWith("/similar")){const aid=decodeURIComponent(path.slice("/api/album/".length,-8));const v=await ym("/albums/"+encodeURIComponent(aid)+"/similar",token);const items=Array.isArray(v)?v:(v.albums||[]);return{albums:items.map(album).filter(Boolean)};}
- if(path==="/api/home"){const [cr,rr]=await Promise.allSettled([ym("/landing3/chart",token),ym("/landing3/new-releases",token)]);if(cr.status!=="fulfilled"&&rr.status!=="fulfilled")throw(cr.reason??rr.reason);const c=cr.status==="fulfilled"?cr.value:{},r=rr.status==="fulfilled"?rr.value:{},chart=c.chart??c,chartTracks=(chart.tracks||[]).map((x,i)=>{const t=track(x.track??x);if(t)t.chartPosition=x.chart?.position??i+1;return t;}).filter(Boolean),ids=(r.newReleases||[]).slice(0,20).map(id),a=ids.length?await ym("/albums",token,"POST",new URLSearchParams({"album-ids":ids.join(",")})):[];return{chartTitle:chart.title||"Чарт Яндекс Музыки",chartTracks,newReleases:(Array.isArray(a)?a:[]).map(album).filter(Boolean),personalPlaylists:[],vibeTracks:[],vibeSessionId:null,vibeBatchId:null,vibePromoBan:false,partial:cr.status!=="fulfilled"||rr.status!=="fulfilled"};}
+ if(path==="/api/home"){const [cr,rr]=await Promise.allSettled([ym("/landing3/chart",token),ym("/landing3/new-releases",token)]);if(cr.status!=="fulfilled"&&rr.status!=="fulfilled"){console.warn("[AURIX_HOME_FALLBACK]",JSON.stringify({chart:cr.reason?.status??"failed",releases:rr.reason?.status??"failed"}));return await fallbackHomeCatalog();}const c=cr.status==="fulfilled"?cr.value:{},r=rr.status==="fulfilled"?rr.value:{},chart=c.chart??c,chartTracks=(chart.tracks||[]).map((x,i)=>{const t=track(x.track??x);if(t)t.chartPosition=x.chart?.position??i+1;return t;}).filter(Boolean),ids=(r.newReleases||[]).slice(0,20).map(id),a=ids.length?await ym("/albums",token,"POST",new URLSearchParams({"album-ids":ids.join(",")})):[];return{chartTitle:chart.title||"Чарт Яндекс Музыки",chartTracks,newReleases:(Array.isArray(a)?a:[]).map(album).filter(Boolean),personalPlaylists:[],vibeTracks:[],vibeSessionId:null,vibeBatchId:null,vibePromoBan:false,partial:cr.status!=="fulfilled"||rr.status!=="fulfilled"};}
  if(path==="/api/genres"){const raw=await ym("/genres",token);const list=Array.isArray(raw)?raw:(raw?.genres||[]);return{genres:list.map((g:any)=>({id:id(g.id??g.name),name:g.name||g.title||"Жанр",image:g.image??g.coverUri??null,subGenres:(g.subGenres||[]).map((x:any)=>({id:id(x.id??x.name),name:x.name||x.title||"Жанр"}))})).filter((g:any)=>g.id&&g.name)};}
  if(path==="/api/releases"){const r=await ym("/landing3/new-releases",token),ids=(r.newReleases||[]).slice(0,48).map(id),a=ids.length?await ym("/albums",token,"POST",new URLSearchParams({"album-ids":ids.join(",")})):[];return{albums:(Array.isArray(a)?a:[]).map(album).filter(Boolean)};}
  throw Object.assign(new Error("Unsupported music API route: "+path),{status:501});
