@@ -69,6 +69,18 @@ jobs:
           bridge = '<script src="./aurix-web-bridge.js"></script>'
           if bridge not in html:
               html = html.replace("</body>", bridge + "\\n</body>", 1)
+
+          # app.js computes the API endpoint immediately at evaluation time.
+          # Load the Supabase URL/key config before app.js so it never builds
+          # a relative /functions/v1 URL on GitHub Pages.
+          app_script = '<script src="./app.js"></script>'
+          config_script = '<script src="./supabase-config.js"></script>'
+          if html.count(app_script) != 1 or html.count(config_script) != 1:
+              raise SystemExit("Expected exactly one app.js and supabase-config.js script tag")
+          html = html.replace(app_script, "", 1)
+          html = html.replace(config_script, config_script + "\\n  " + app_script, 1)
+          if html.index(config_script) > html.index(app_script):
+              raise SystemExit("Supabase config must load before app.js")
           p.write_text(html, encoding="utf-8")
 
           auth = Path("public/aurix-auth.js")
