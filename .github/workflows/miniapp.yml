@@ -158,9 +158,29 @@ jobs:
               raise SystemExit("Required auth script was not added")
           PY
 
+          # GitHub Pages publishes this app under /Aurix/, not at the domain root.
+          # Rewrite root-absolute local asset URLs so CSS and scripts resolve below the project path.
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("public/index.html")
+          html = p.read_text(encoding="utf-8")
+          html = re.sub(r'((?:src|href)\\s*=\\s*["\\'])/(?!/)', r'\\1./', html, flags=re.IGNORECASE)
+          p.write_text(html, encoding="utf-8")
+          for match in re.findall(r'(?:src|href)\\s*=\\s*["\\']([^"\\']+)["\\']', html, flags=re.IGNORECASE):
+              if match.startswith("/") and not match.startswith("//"):
+                  raise SystemExit(f"Root-relative asset URL remains: {match}")
+          if './styles.css' not in html:
+              raise SystemExit("Stylesheet reference missing after Pages path normalization")
+          if './aurix-required-auth.js' not in html:
+              raise SystemExit("Required auth script path missing after Pages path normalization")
+          print("Normalized local asset paths for /Aurix/ GitHub Pages deployment.")
+          PY
+
           node --check public/aurix-required-auth.js
-          grep -q 'aurix-required-auth.js' public/index.html
-          echo "Mandatory Yandex Music login guard and inline SVG fallbacks installed."
+          grep -q './aurix-required-auth.js' public/index.html
+          grep -q './styles.css' public/index.html
+          echo "Mandatory Yandex Music login guard, SVG fallbacks, and Pages-relative asset paths installed."
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
