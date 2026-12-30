@@ -31,8 +31,14 @@ jobs:
 
       - name: Install dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y unzip zip curl jq
+          set -euo pipefail
+          for cmd in unzip zip curl jq; do
+            if ! command -v "$cmd" >/dev/null 2>&1; then
+              sudo apt-get update
+              sudo apt-get install -y unzip zip curl jq
+              break
+            fi
+          done
 
       - name: Setup Java
         uses: actions/setup-java@v5
@@ -45,16 +51,21 @@ jobs:
         run: |
           set -euo pipefail
 
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
 
           if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" \
+              -type f -name sdkmanager -print -quit 2>/dev/null || true)"
+          fi
+
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
             echo "::error::Android SDK manager not found"
-            find "$ANDROID_HOME/cmdline-tools" -name sdkmanager
+            find "$ANDROID_HOME" -maxdepth 5 -type f -name sdkmanager || true
             exit 1
           fi
 
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          echo "$ANDROID_HOME/cmdline-tools/16.0/bin" >> "$GITHUB_PATH"
 
           yes | "$SDKMANAGER" --licenses || true
 
@@ -66,25 +77,11 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          cache-read-only: false
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi
-
-      - name: Cache Cargo
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ~/.cargo/bin
-            extracted/**/rust/ym-android/target
-          key: aurix-cargo-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            aurix-cargo-${{ runner.os }}-
 
       - name: Find source archive
         id: source
@@ -102,9 +99,24 @@ jobs:
           fi
 
           echo "archive=$ARCHIVE" >> "$GITHUB_OUTPUT"
+          echo "Archive: $ARCHIVE"
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            extracted/**/target
+          key: aurix-cargo-${{ runner.os }}-${{ hashFiles('AURIX-miniapp-social-release-candidate.zip') }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            aurix-cargo-${{ runner.os }}-${{ hashFiles('AURIX-miniapp-social-release-candidate.zip') }}-
+            aurix-cargo-${{ runner.os }}-
 
       - name: Extract source
+        shell: bash
         run: |
+          set -euo pipefail
           mkdir -p extracted
           unzip -oq "${{ steps.source.outputs.archive }}" -d extracted
 
@@ -124,23 +136,42 @@ jobs:
 
           if [ -z "$SETTINGS" ] || [ -z "$RUST_MANIFEST" ]; then
             echo "::error::Android or Rust project not found"
-            find extracted -maxdepth 6 -type f \
+            find extracted -maxdepth 7 -type f \
               \( -name settings.gradle -o -name Cargo.toml \) -print
             exit 1
           fi
 
           ANDROID_ROOT="$(dirname "$SETTINGS")"
 
-          RUST_ROOT="$(dirname "$RUST_MANIFEST")"
-
           test -d "$ANDROID_ROOT/app"
 
+          METADATA="$(cargo metadata \
+            --no-deps \
+            --format-version 1 \
+            --manifest-path "$RUST_MANIFEST")"
+
+          echo "$METADATA" | jq -e \
+            '.packages[] | select(.name == "ym-android")' >/dev/null
+
+          RUST_ROOT="$(echo "$METADATA" | jq -r '.workspace_root')"
+          TARGET_DIR="$(echo "$METADATA" | jq -r '.target_directory')"
+
           echo "android_root=$ANDROID_ROOT" >> "$GITHUB_OUTPUT"
+          echo "rust_manifest=$RUST_MANIFEST" >> "$GITHUB_OUTPUT"
           echo "rust_root=$RUST_ROOT" >> "$GITHUB_OUTPUT"
+          echo "target_dir=$TARGET_DIR" >> "$GITHUB_OUTPUT"
+
+          echo "Android: $ANDROID_ROOT"
+          echo "Rust workspace: $RUST_ROOT"
+          echo "Cargo target: $TARGET_DIR"
 
       - name: Build Rust libraries
         working-directory: ${{ steps.project.outputs.rust_root }}
         shell: bash
+        env:
+          RUST_MANIFEST: ${{ steps.project.outputs.rust_manifest }}
+          TARGET_DIR: ${{ steps.project.outputs.target_dir }}
+          ANDROID_ROOT: ${{ steps.project.outputs.android_root }}
         run: |
           set -euo pipefail
 
@@ -161,6 +192,7 @@ jobs:
             "CXX_aarch64-linux-android=$TOOLCHAIN/aarch64-linux-android23-clang++" \
             "AR_aarch64-linux-android=$TOOLCHAIN/llvm-ar" \
             cargo build --locked --release \
+              --manifest-path "$RUST_MANIFEST" \
               -p ym-android \
               --target aarch64-linux-android
 
@@ -169,24 +201,38 @@ jobs:
             "CXX_armv7-linux-androideabi=$TOOLCHAIN/armv7a-linux-androideabi23-clang++" \
             "AR_armv7-linux-androideabi=$TOOLCHAIN/llvm-ar" \
             cargo build --locked --release \
+              --manifest-path "$RUST_MANIFEST" \
               -p ym-android \
               --target armv7-linux-androideabi
 
-          JNI="${{ steps.project.outputs.android_root }}/app/src/main/jniLibs"
+          JNI="$ANDROID_ROOT/app/src/main/jniLibs"
 
           mkdir -p "$JNI/arm64-v8a"
           mkdir -p "$JNI/armeabi-v7a"
 
-          install -m 0644 \
-            target/aarch64-linux-android/release/libym_liquid.so \
-            "$JNI/arm64-v8a/libym_liquid.so"
+          LIB64="$TARGET_DIR/aarch64-linux-android/release/libym_liquid.so"
+          LIB32="$TARGET_DIR/armv7-linux-androideabi/release/libym_liquid.so"
 
-          install -m 0644 \
-            target/armv7-linux-androideabi/release/libym_liquid.so \
-            "$JNI/armeabi-v7a/libym_liquid.so"
+          if [ ! -s "$LIB64" ]; then
+            echo "::error::ARM64 library not built: $LIB64"
+            find "$TARGET_DIR" -name '*.so' -print || true
+            exit 1
+          fi
+
+          if [ ! -s "$LIB32" ]; then
+            echo "::error::ARMv7 library not built: $LIB32"
+            find "$TARGET_DIR" -name '*.so' -print || true
+            exit 1
+          fi
+
+          install -m 0644 "$LIB64" "$JNI/arm64-v8a/libym_liquid.so"
+          install -m 0644 "$LIB32" "$JNI/armeabi-v7a/libym_liquid.so"
 
       - name: Configure native libraries
+        shell: bash
         run: |
+          set -euo pipefail
+
           cat > "$RUNNER_TEMP/aurix-native.init.gradle" <<'GRADLE'
           gradle.projectsEvaluated {
               rootProject.allprojects { project ->
@@ -239,7 +285,6 @@ jobs:
           fi
 
           unzip -tq "$APK"
-
           unzip -Z1 "$APK" > "$RUNNER_TEMP/apk-entries.txt"
 
           grep -Fxq "lib/arm64-v8a/libym_liquid.so" \
@@ -249,7 +294,6 @@ jobs:
             "$RUNNER_TEMP/apk-entries.txt"
 
           echo "apk_path=$APK" >> "$GITHUB_OUTPUT"
-
           ls -lh "$APK"
 
       - name: Upload APK
