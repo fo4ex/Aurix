@@ -79,9 +79,6 @@ replace_once('fetch("/api/playback-state", {', 'fetch(musicApiUrl("/api/playback
 replace_once('fetch(`/api/prefetch/${encodeURIComponent(nextTrackObj.id)}?net=${net}`, { method: "POST" }).catch(() => {});', 'api(`/api/prefetch/${encodeURIComponent(nextTrackObj.id)}?net=${net}`, { method: "POST" });', "prefetch endpoint")
 replace_once('    $("btn-token-device").addEventListener("click", openDeviceAuthModal);', '    $("btn-token-device").addEventListener("click", openDeviceAuthModal);\n    if (!isAndroidNative()) { $("btn-token-device").classList.add("hidden"); $("btn-token-device").disabled = true; }', "hide unsupported web device auth")
 
-p.write_text(s, encoding="utf-8")
-print("AURIX web API and cover routing patch applied.")
-
 replace_once("""    if (!res.ok || !res.data || res.data.offline) {
       $("home-offline-card").classList.remove("hidden");
       if (!state.home.chartTracks.length) {
@@ -105,3 +102,6 @@ replace_once("""    if (!res.ok || !res.data || res.data.offline) {
       return;
     }
 """, "distinguish provider errors from offline");
+
+p.write_text(s, encoding="utf-8")
+print("AURIX web API, cover routing, and provider error-state patch applied.")
