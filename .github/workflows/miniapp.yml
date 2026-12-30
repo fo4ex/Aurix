@@ -8,6 +8,7 @@ on:
     paths:
       - 'AURIX-miniapp-social-release-candidate.zip'
       - '.github/workflows/miniapp.yml'
+      - 'web-overlays/**'
   workflow_dispatch:
 
 permissions:
