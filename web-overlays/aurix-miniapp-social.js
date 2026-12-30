@@ -61,6 +61,7 @@
     };
     addTile("friends", "👥 Друзья", "Заявки и музыкальное окружение");
     addTile("shared_playlists", "🎼 Общие плейлисты", "Создавай и редактируй вместе");
+    addTile("promo", "🎟 Промокод", "Применить скидку AURIX");
 
     const panel = node("section", "card aurix-social-panel");
     panel.id = "aurix-social-panel";
@@ -69,6 +70,12 @@
       '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px">',
       '<h3 id="aurix-social-title">Социальные функции</h3>',
       '<button type="button" class="aurix-social-button secondary" id="aurix-social-close">Закрыть</button></div>',
+      '<div class="aurix-social-view" id="aurix-promo-view" hidden>',
+      '<div class="muted">IOS30 даёт скидку 30% и принимается только в Telegram на iPhone. Платформа проверяется сервером по данным Mini App.</div>',
+      '<div class="aurix-social-form"><input id="aurix-promo-code" maxlength="24" placeholder="Промокод" autocomplete="off" autocapitalize="characters">',
+      '<select id="aurix-promo-plan"><option value="premium">Premium</option><option value="lifetime">Lifetime</option></select>',
+      '<button class="aurix-social-button" id="aurix-promo-apply" type="button">Применить промокод</button></div>',
+      '<div class="aurix-social-note" id="aurix-promo-note"></div></div>',
       '<div class="aurix-social-view" id="aurix-friends-view" hidden>',
       '<div class="muted">Добавляй людей по их Telegram username. Принимай заявки только от тех, кого знаешь.</div>',
       '<div class="aurix-social-form"><input id="aurix-friend-username" maxlength="33" placeholder="@username" autocomplete="off">',
@@ -103,7 +110,8 @@
       panel.hidden = false;
       $("aurix-friends-view").hidden = view !== "friends";
       $("aurix-playlists-view").hidden = view !== "shared_playlists";
-      $("aurix-social-title").textContent = view === "friends" ? "Друзья" : "Общие плейлисты";
+      $("aurix-promo-view").hidden = view !== "promo";
+      $("aurix-social-title").textContent = view === "friends" ? "Друзья" : view === "promo" ? "Промокод" : "Общие плейлисты";
       panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
     };
     $("aurix-social-close").addEventListener("click", () => { panel.hidden = true; });
@@ -198,8 +206,20 @@
         const view = button.dataset.aurixSocial;
         setView(view);
         if (view === "friends") loadFriends();
-        else loadPlaylists();
+        else if (view === "shared_playlists") loadPlaylists();
       });
+    });
+
+    $("aurix-promo-apply").addEventListener("click", async () => {
+      try {
+        note("aurix-promo-note", "Проверяю промокод…");
+        const result = await api("redeem_promo", {
+          code: $("aurix-promo-code").value,
+          plan: $("aurix-promo-plan").value,
+          platform: String(tg?.platform || "unknown").toLowerCase()
+        });
+        note("aurix-promo-note", "Готово: скидка " + result.discount_percent + "% применена.");
+      } catch (e) { note("aurix-promo-note", e.message, true); }
     });
 
     $("aurix-friend-send").addEventListener("click", async () => {
