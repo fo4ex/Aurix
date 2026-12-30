@@ -52,7 +52,11 @@ jobs:
           fi
 
           mkdir -p public
-          cp "$MINI_APP/index.html" public/index.html
+          # Publish the complete Mini App bundle, not only index.html.
+          # Its CSS, JavaScript modules, icons, fonts and media are required
+          # for the original interface, tabs, animations and playback UI.
+          cp -a "$MINI_APP"/. public/
+          test -s public/index.html
           cp web-overlays/aurix-welcome.js public/aurix-welcome.js
           cp web-overlays/aurix-miniapp-social.js public/aurix-miniapp-social.js
 
