@@ -55,7 +55,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ARCHIVE="$(find . -type f -iname 'AURIX-source-fixed.zip' -print -quit)"
+          ARCHIVE="$(find . -type f -iname 'AURIX-source-auth-fixed-final.zip' -print -quit)"
 
           if [ -z "$ARCHIVE" ]; then
             echo "Source archive not found"
