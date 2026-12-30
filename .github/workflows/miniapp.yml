@@ -1,4 +1,3 @@
-
 name: AURIX Mini App Deploy
 
 on:
@@ -36,169 +35,52 @@ jobs:
         with:
           enablement: true
 
-      - name: Extract AURIX Web App
+      - name: Build Telegram Mini App
         shell: bash
         run: |
           set -euo pipefail
-
           ARCHIVE="AURIX-miniapp-social-release-candidate.zip"
           test -f "$ARCHIVE"
-
           mkdir extracted
           unzip -q "$ARCHIVE" -d extracted
 
-          SITE_DIR="extracted/ui"
-
-          if [ ! -f "$SITE_DIR/index.html" ]; then
-            echo "::error::AURIX ui/index.html not found"
+          MINI_APP="extracted/telegram-mini-app"
+          if [ ! -f "$MINI_APP/index.html" ]; then
+            echo "::error::telegram-mini-app/index.html not found"
             find extracted -maxdepth 4 -type f | head -200
             exit 1
           fi
 
-          for file in app.js styles.css; do
-            if [ ! -f "$SITE_DIR/$file" ]; then
-              echo "::error::Missing ui/$file"
-              exit 1
-            fi
-          done
-
           mkdir -p public
-          cp -a "$SITE_DIR"/. public/
-
+          cp "$MINI_APP/index.html" public/index.html
           cp web-overlays/aurix-welcome.js public/aurix-welcome.js
+
           python3 - <<'PY'
           from pathlib import Path
           p = Path("public/index.html")
           html = p.read_text(encoding="utf-8")
-          tag = '<script src="/aurix-welcome.js"></script>'
+          tag = '<script src="./aurix-welcome.js"></script>'
           if tag not in html:
-              html = html.replace("</body>", "  " + tag + chr(10) + "</body>", 1)
+              html = html.replace("</body>", tag + "</body>", 1)
           p.write_text(html, encoding="utf-8")
           if tag not in html:
               raise SystemExit("Welcome script injection failed")
+          required = [
+              "telegram-web-app.js",
+              "Telegram.WebApp.initData",
+              "/functions/v1/aurix-miniapp",
+          ]
+          for item in required:
+              if item not in html:
+                  raise SystemExit(f"Telegram Mini App integration missing: {item}")
+          if "SUPABASE_SERVICE_ROLE_KEY" in html or "TELEGRAM_BOT_TOKEN" in html:
+              raise SystemExit("A privileged server secret was found in client HTML")
+          print("Telegram Mini App entry point and server-authenticated API integration verified.")
           PY
 
-          echo "Published AURIX UI:"
-          find public -maxdepth 3 -type f | sort | head -200
-
-          echo "::group::AURIX UI source audit"
-          echo "--- index.html ---"
-          sed -n '1,220p' public/index.html
-          echo "--- styles.css ---"
-          sed -n '1,280p' public/styles.css
-          echo "--- app.js structure ---"
-          grep -nE '^(import |export |class |function |const [A-Za-z_$][A-Za-z0-9_$]* ?=|document\.addEventListener|window\.)' public/app.js | head -240 || true
-          echo "::endgroup::"
-
-      - name: Enforce Yandex Music login and icon fallbacks
-        shell: bash
-        run: |
-          set -euo pipefail
-          cat > public/aurix-required-auth.js <<'EOF'
-          (() => {
-            "use strict";
-            const isMusicAccountConnected = () => {
-              const accountControls = document.getElementById("set-auth-extra");
-              return !!accountControls && !accountControls.classList.contains("hidden");
-            };
-
-            const overlay = document.createElement("section");
-            overlay.id = "aurix-required-yandex-auth";
-            overlay.setAttribute("role", "dialog");
-            overlay.setAttribute("aria-modal", "true");
-            overlay.setAttribute("aria-labelledby", "aurix-required-auth-title");
-            overlay.innerHTML = [
-              '<div class="aurix-required-auth-card">',
-              '<div class="aurix-required-auth-mark" aria-hidden="true">A</div>',
-              '<h2 id="aurix-required-auth-title">Войдите через Яндекс ID</h2>',
-              '<p>Для использования AURIX Music необходимо подключить музыкальный аккаунт Яндекса.</p>',
-              '<button type="button" id="aurix-required-auth-button">Войти через Яндекс</button>',
-              '<p class="aurix-required-auth-note">После успешного входа приложение откроется автоматически.</p>',
-              '</div>'
-            ].join("");
-            document.body.appendChild(overlay);
-
-            const style = document.createElement("style");
-            style.textContent = [
-              '#aurix-required-yandex-auth{position:fixed;inset:0;z-index:9998;display:none;align-items:center;justify-content:center;padding:24px;background:rgba(4,6,10,.94);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}',
-              '#aurix-required-yandex-auth.is-visible{display:flex}',
-              '.aurix-required-auth-card{width:min(100%,390px);padding:28px 22px;text-align:center;border:1px solid rgba(255,255,255,.12);border-radius:26px;background:linear-gradient(155deg,#171e2b,#090c13);box-shadow:0 24px 80px rgba(0,0,0,.5)}',
-              '.aurix-required-auth-mark{display:grid;place-items:center;width:58px;height:58px;margin:0 auto 18px;border-radius:19px;background:#48a9ff;color:#06101c;font-size:28px;font-weight:900}',
-              '.aurix-required-auth-card h2{margin:0 0 10px;color:#fff;font-size:22px}',
-              '.aurix-required-auth-card p{color:rgba(255,255,255,.72);line-height:1.5}',
-              '#aurix-required-auth-button{width:100%;min-height:48px;margin-top:12px;border:0;border-radius:15px;background:#48a9ff;color:#06101c;font-size:16px;font-weight:800;cursor:pointer}',
-              '.aurix-required-auth-note{font-size:12px;margin:14px 0 0}',
-              '.modal-backdrop.open{z-index:10000!important}',
-              'svg:not(.svg-defs){display:inline-block;flex-shrink:0;vertical-align:middle;overflow:visible;color:inherit}',
-              '.svg-defs{display:block;width:0;height:0;overflow:hidden}'
-            ].join("");
-            document.head.appendChild(style);
-
-            const refresh = () => {
-              const authenticated = isMusicAccountConnected();
-              overlay.classList.toggle("is-visible", !authenticated);
-              document.documentElement.classList.toggle("aurix-login-required", !authenticated);
-            };
-            document.getElementById("aurix-required-auth-button").addEventListener("click", () => {
-              const loginButton = document.getElementById("btn-set-oauth") || document.getElementById("btn-col-oauth");
-              if (loginButton) loginButton.click();
-            });
-            const observe = () => {
-              const target = document.getElementById("set-auth-extra");
-              if (target) new MutationObserver(refresh).observe(target, { attributes: true, attributeFilter: ["class"] });
-              const collectionPrompt = document.getElementById("col-auth-card");
-              if (collectionPrompt) new MutationObserver(refresh).observe(collectionPrompt, { attributes: true, attributeFilter: ["class"] });
-              refresh();
-            };
-            if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", observe, { once: true });
-            else observe();
-            window.setInterval(refresh, 900);
-          })();
-          EOF
-
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("public/index.html")
-          html = p.read_text(encoding="utf-8")
-          marker = '<script src="/aurix-subscriptions.js"></script>'
-          tag = '<script src="/aurix-required-auth.js"></script>'
-          if tag not in html:
-              if marker in html:
-                  html = html.replace(marker, marker + chr(10) + "  " + tag, 1)
-              else:
-                  html = html.replace("</body>", "  " + tag + chr(10) + "</body>", 1)
-          p.write_text(html, encoding="utf-8")
-          if tag not in p.read_text(encoding="utf-8"):
-              raise SystemExit("Required auth script was not added")
-          PY
-
-          # GitHub Pages publishes this app under /Aurix/, not at the domain root.
-          # Rewrite root-absolute local asset URLs so CSS and scripts resolve below the project path.
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-          p = Path("public/index.html")
-          html = p.read_text(encoding="utf-8")
-          html = (html
-              .replace('href="/', 'href="./')
-              .replace('src="/', 'src="./')
-              .replace("href='/", "href='./")
-              .replace("src='/", "src='./"))
-          p.write_text(html, encoding="utf-8")
-          if 'href="/' in html or 'src="/' in html or "href='/" in html or "src='/" in html:
-              raise SystemExit("Root-relative asset URL remains")
-          if './styles.css' not in html:
-              raise SystemExit("Stylesheet reference missing after Pages path normalization")
-          if './aurix-required-auth.js' not in html:
-              raise SystemExit("Required auth script path missing after Pages path normalization")
-          print("Normalized local asset paths for /Aurix/ GitHub Pages deployment.")
-          PY
-
-          node --check public/aurix-required-auth.js
           node --check public/aurix-welcome.js
-          grep -q './aurix-required-auth.js' public/index.html
-          grep -q './styles.css' public/index.html
-          echo "Mandatory Yandex Music login guard, SVG fallbacks, and Pages-relative asset paths installed."
+          echo "Published files:"
+          find public -maxdepth 2 -type f -print
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
