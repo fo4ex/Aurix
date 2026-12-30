@@ -33,7 +33,7 @@ async function fallbackCatalogSearch(q:string,page:number){
  const mappedArtists=artists.map((x:any)=>({id:"itunes:"+String(x.artistId),source:"itunes",name:x.artistName||"Исполнитель",coverUri:null,genres:[]}));
  return{query:q,page,hasMore:false,tracks,albums:mappedAlbums,artists:mappedArtists,playlists:[],fallback:true,notice:"Каталог и обложки из резервного источника. Полные аудиозаписи недоступны через этот источник."};
 }
-async function run(path,u,token,body){
+async function run(path,u,token,body,method="GET"){
  if(path==="/api/health")return{ok:true,service:"aurix-music-api"};
  if(path==="/api/auth/token"){const t=String(body.token||"").replace(/^\s*(OAuth|Bearer)\s+/i,"");const a=await ym("/account/about",t);const p=a.account??a;if(!p.uid)throw Object.assign(new Error("Yandex account check failed"),{status:401});return{ok:true,account:{authenticated:true,uid:p.uid,login:p.login||null,displayName:p.displayName||p.fullName||p.login||null,email:p.defaultEmail||null,hasPlus:!!a.hasPlus}};}
  if(path==="/api/auth/logout")return{ok:true};
@@ -53,7 +53,7 @@ async function run(path,u,token,body){
   const ids=(library.tracks||[]).map((x:any)=>id(x.id??x.trackId)).filter(Boolean),pageIds=ids.slice(0,150);
   const raw=pageIds.length?await ym("/tracks?trackIds="+encodeURIComponent(pageIds.join(","))+"&removeDuplicates=false&withProgress=true",token):[];
   const likedTracks=(Array.isArray(raw)?raw:[]).map(track).filter(Boolean).map((x:any)=>({...x,liked:true}));
-  const pls=results[1].status==="fulfilled"&&Array.isArray(results[1].value)?results[1].value.map((x:any)=>({id:id(x.kind),title:x.title||"Плейлист",coverUri:x.cover?.uri??x.ogImage??null,trackCount:x.trackCount??null,ownerName:x.owner?.name??null})).filter((x:any)=>x.id):[];
+  const pls=results[1].status==="fulfilled"&&Array.isArray(results[1].value)?results[1].value.map((x:any)=>({id:id(x.kind),kind:id(x.kind),uid:id(x.uid??uid),title:x.title||"Плейлист",coverUri:x.cover?.uri??x.ogImage??null,trackCount:x.trackCount??null,revision:x.revision??1,ownerName:x.owner?.name??null})).filter((x:any)=>x.id):[];
   const albs=results[2].status==="fulfilled"&&Array.isArray(results[2].value)?results[2].value.map((x:any)=>album(x.album??x)).filter(Boolean):[];
   const arts=results[3].status==="fulfilled"&&Array.isArray(results[3].value)?results[3].value.map(artist).filter(Boolean):[];
   return {likedTracks,totalLikedCount:ids.length,likedHasMore:ids.length>likedTracks.length,playlists:pls,likedAlbums:albs,likedArtists:arts,history:[],offlineTracks:[]};
@@ -75,11 +75,65 @@ async function run(path,u,token,body){
  if(path.startsWith("/api/album/")&&!path.endsWith("/similar")){const aid=decodeURIComponent(path.slice("/api/album/".length));if(aid.startsWith("itunes:")){const rows=await itunesLookup(aid,"song");const first=rows[0];if(!first)return{album:null,tracks:[]};const a={id:"itunes:"+String(first.collectionId),source:"itunes",title:first.collectionName||"Альбом",year:first.releaseDate?Number(String(first.releaseDate).slice(0,4)):null,genre:first.primaryGenreName||null,coverUri:(first.artworkUrl100||"").replace("100x100bb","600x600bb")||null,trackCount:first.trackCount??rows.length,artists:first.artistName?[{id:"itunes:"+String(first.artistId),name:first.artistName,coverUri:null,genres:[]}]:[],version:null};return{album:a,tracks:rows.filter((x:any)=>x.wrapperType==="track").map(appleTrack),fallback:true};}const v=await ym("/albums/"+encodeURIComponent(aid)+"/with-tracks",token);const a=album(v),tracks=(v.volumes||[]).flat().map(track).filter((x:any)=>x&&x.available);for(const t of tracks)if(!t.coverUri)t.coverUri=a?.coverUri??null;return{album:a,tracks};}
  if(path.startsWith("/api/artist/")&&!path.endsWith("/tracks")){const aid=decodeURIComponent(path.slice("/api/artist/".length));if(aid.startsWith("itunes:")){const rows=await itunesLookup(aid,"album");const first=rows[0];if(!first)return{artist:null,popularTracks:[],albums:[],similarArtists:[],fallback:true};const artistData={id:aid,source:"itunes",name:first.artistName||"Исполнитель",coverUri:null,genres:[]};const albums=rows.filter((x:any)=>x.wrapperType==="collection").map((x:any)=>({id:"itunes:"+String(x.collectionId),source:"itunes",title:x.collectionName||"Альбом",year:x.releaseDate?Number(String(x.releaseDate).slice(0,4)):null,genre:x.primaryGenreName||null,coverUri:(x.artworkUrl100||"").replace("100x100bb","600x600bb")||null,trackCount:x.trackCount??null,artists:[artistData],version:null}));return{artist:artistData,popularTracks:[],albums,similarArtists:[],fallback:true};}const v=await ym("/artists/"+encodeURIComponent(aid)+"/brief-info",token);return{artist:artist(v.artist),popularTracks:(v.popularTracks||[]).map(track).filter((x:any)=>x&&x.available),albums:(v.albums||[]).slice(0,24).map(album).filter(Boolean),similarArtists:(v.similarArtists||[]).slice(0,12).map(artist).filter(Boolean)};}
  if(path.startsWith("/api/artist/")&&path.endsWith("/tracks")){const aid=decodeURIComponent(path.slice("/api/artist/".length,-7));const page=Math.max(0,Number(u.searchParams.get("page")||0)),pageSize=Math.min(100,Math.max(1,Number(u.searchParams.get("pageSize")||50)));if(aid.startsWith("itunes:")){const rows=await itunesLookup(aid,"song");const items=rows.filter((x:any)=>x.wrapperType==="track").slice(page*pageSize,(page+1)*pageSize).map(appleTrack);return{artistId:aid,page,pageSize,tracks:items,pager:null,hasMore:(page+1)*pageSize<rows.length,fallback:true};}const v=await ym("/artists/"+encodeURIComponent(aid)+"/tracks?page="+page+"&page-size="+pageSize,token);const items=(v.tracks||v||[]).map(track).filter(Boolean);return{artistId:aid,page,pageSize,tracks:items,pager:v.pager??null,hasMore:items.length===pageSize};}
- if(path.startsWith("/api/playlist/")){const parts=path.slice("/api/playlist/".length).split("/").filter(Boolean);if(parts.length!==2)throw Object.assign(new Error("Playlist route expects owner and kind"),{status:400});const owner=decodeURIComponent(parts[0]),kind=decodeURIComponent(parts[1]);const v=await ym("/users/"+encodeURIComponent(owner)+"/playlists/"+encodeURIComponent(kind),token);const p=v.playlist??v;const volumes=p.tracks? [p.tracks] : (p.volumes||[]);return{playlist:{id:id(p.kind??kind),ownerId:owner,title:p.title||"Плейлист",coverUri:p.cover?.uri??p.ogImage??null,trackCount:p.trackCount??null,ownerName:p.owner?.name??null,description:p.description??null},tracks:volumes.flat().map((x:any)=>track(x.track??x)).filter(Boolean)};}
+ if(path.startsWith("/api/likes/")&&path!=="/api/likes/tracks"){
+  if(!token)throw Object.assign(new Error("Подключите аккаунт Яндекс Музыки."),{status:401});
+  const account=await ym("/account/about",token),profile=account.account??account,uid=profile.uid;
+  if(uid==null)throw Object.assign(new Error("Не удалось определить аккаунт."),{status:401});
+  const parts=path.slice("/api/likes/".length).split("/").filter(Boolean);
+  const add=method==="POST",remove=method==="DELETE";
+  if(!add&&!remove)throw Object.assign(new Error("Method not allowed"),{status:405});
+  let endpoint="",payload:Record<string,string>={};
+  if(parts.length===1){const trackId=parts[0];if(!/^\\d+$/.test(trackId))throw Object.assign(new Error("Apple preview tracks cannot be saved to Yandex likes."),{status:400});endpoint=add?"/likes/tracks/add-multiple":"/likes/tracks/remove";payload={"track-ids":trackId};}
+  else if(parts[0]==="album"&&parts.length===2){endpoint=add?"/likes/albums/add-multiple":"/likes/albums/remove";payload={"album-ids":parts[1]};}
+  else if(parts[0]==="artist"&&parts.length===2){endpoint=add?"/likes/artists/add-multiple":"/likes/artists/remove";payload={"artist-ids":parts[1]};}
+  else if(parts[0]==="playlist"&&parts.length===3){endpoint=add?"/likes/playlists/add-multiple":"/likes/playlists/remove";payload={"playlist-ids":parts[1]+":"+parts[2]};}
+  else throw Object.assign(new Error("Unknown likes route"),{status:404});
+  await ym("/users/"+encodeURIComponent(String(uid))+endpoint,token,"POST",new URLSearchParams(payload));
+  return{ok:true};
+ }
+ if(path==="/api/playlists/create"&&method==="POST"){
+  if(!token)throw Object.assign(new Error("Подключите аккаунт Яндекс Музыки."),{status:401});
+  const account=await ym("/account/about",token),profile=account.account??account,uid=profile.uid;
+  const title=String(body.title||"").trim().slice(0,100);if(uid==null||!title)throw Object.assign(new Error("Укажите название плейлиста."),{status:400});
+  const v=await ym("/users/"+encodeURIComponent(String(uid))+"/playlists/create",token,"POST",new URLSearchParams({title,visibility:String(body.visibility||"private")}));
+  const p=v.playlist??v;return{ok:true,playlist:{uid:String(uid),kind:id(p.kind),id:id(p.kind),title:p.title||title,revision:p.revision??1}};
+ }
+ if(path.startsWith("/api/playlists/")&&path!=="/api/playlists/create"){
+  if(!token)throw Object.assign(new Error("Подключите аккаунт Яндекс Музыки."),{status:401});
+  const account=await ym("/account/about",token),profile=account.account??account,uid=profile.uid;
+  if(uid==null)throw Object.assign(new Error("Не удалось определить аккаунт."),{status:401});
+  const parts=path.slice("/api/playlists/".length).split("/").filter(Boolean),kind=parts[0];
+  if(!/^\\d+$/.test(kind||""))throw Object.assign(new Error("Invalid playlist ID"),{status:400});
+  if(parts.length===2&&parts[1]==="rename"&&method==="POST"){
+   const title=String(body.title||"").trim().slice(0,100);if(!title)throw Object.assign(new Error("Укажите название плейлиста."),{status:400});
+   await ym("/users/"+uid+"/playlists/"+kind+"/name",token,"POST",new URLSearchParams({value:title}));return{ok:true};
+  }
+  if(parts.length===1&&method==="DELETE"){
+   await ym("/users/"+uid+"/playlists/"+kind+"/delete",token,"POST",new URLSearchParams());return{ok:true};
+  }
+  if(parts.length===2&&parts[1]==="tracks"&&(method==="POST"||method==="DELETE")){
+   const raw=await ym("/users/"+uid+"/playlists/"+kind,token),pl=raw.playlist??raw;
+   const current=(pl.tracks||[]).map((x:any)=>x.track??x);
+   let diff:any;
+   if(method==="POST"){
+    const trackId=String(body.trackId||"");const albumId=String(body.albumId||"");
+    if(!/^\\d+$/.test(trackId)||!/^\\d+$/.test(albumId))throw Object.assign(new Error("Нельзя добавить трек без ID альбома источника."),{status:400});
+    diff={op:"insert",at:current.length,tracks:[{id:trackId,albumId}]};
+   }else{
+    const index=Number(body.index);if(!Number.isInteger(index)||index<0||index>=current.length)throw Object.assign(new Error("Трек уже отсутствует в плейлисте."),{status:400});
+    const item=current[index];diff={op:"delete",from:index,to:index+1,tracks:[{id:id(item.id),albumId:id(item.albums?.[0]?.id??item.albumId)}]};
+   }
+   const revision=Number(body.revision||pl.revision||1);
+   await ym("/users/"+uid+"/playlists/"+kind+"/change-relative",token,"POST",new URLSearchParams({diff:JSON.stringify(diff),revision:String(revision)}));
+   return{ok:true};
+  }
+  throw Object.assign(new Error("Unknown playlist operation"),{status:404});
+ }
+ if(path.startsWith("/api/playlist/")){const parts=path.slice("/api/playlist/".length).split("/").filter(Boolean);if(parts.length!==2)throw Object.assign(new Error("Playlist route expects owner and kind"),{status:400});const owner=decodeURIComponent(parts[0]),kind=decodeURIComponent(parts[1]);const v=await ym("/users/"+encodeURIComponent(owner)+"/playlists/"+encodeURIComponent(kind),token);const p=v.playlist??v;const volumes=p.tracks? [p.tracks] : (p.volumes||[]);return{uid:owner,kind:id(p.kind??kind),id:id(p.kind??kind),title:p.title||"Плейлист",coverUri:p.cover?.uri??p.ogImage??null,trackCount:p.trackCount??null,revision:p.revision??1,ownerName:p.owner?.name??null,description:p.description??null,tracks:volumes.flat().map((x:any)=>track(x.track??x)).filter(Boolean)};}
  if(path.startsWith("/api/album/")&&path.endsWith("/similar")){const aid=decodeURIComponent(path.slice("/api/album/".length,-8));const v=await ym("/albums/"+encodeURIComponent(aid)+"/similar",token);const items=Array.isArray(v)?v:(v.albums||[]);return{albums:items.map(album).filter(Boolean)};}
  if(path==="/api/home"){const [cr,rr]=await Promise.allSettled([ym("/landing3/chart",token),ym("/landing3/new-releases",token)]);if(cr.status!=="fulfilled"&&rr.status!=="fulfilled"){const failure=cr.reason??rr.reason;if(Number(failure?.providerStatus)===451){const data=await fallbackCatalogSearch("top hits music",0);return{chartTitle:"Популярная музыка · резервный каталог",chartTracks:data.tracks.slice(0,20).map((t:any,i:number)=>({...t,chartPosition:i+1})),newReleases:data.albums.slice(0,12),personalPlaylists:[],vibeTracks:[],vibeSessionId:null,vibeBatchId:null,vibePromoBan:false,partial:true,fallback:true,notice:data.notice};}throw failure;}const c=cr.status==="fulfilled"?cr.value:{},r=rr.status==="fulfilled"?rr.value:{},chart=c.chart??c,chartTracks=(chart.tracks||[]).map((x,i)=>{const t=track(x.track??x);if(t)t.chartPosition=x.chart?.position??i+1;return t;}).filter(Boolean),ids=(r.newReleases||[]).slice(0,20).map(id),a=ids.length?await ym("/albums",token,"POST",new URLSearchParams({"album-ids":ids.join(",")})):[];return{chartTitle:chart.title||"Чарт Яндекс Музыки",chartTracks,newReleases:(Array.isArray(a)?a:[]).map(album).filter(Boolean),personalPlaylists:[],vibeTracks:[],vibeSessionId:null,vibeBatchId:null,vibePromoBan:false,partial:cr.status!=="fulfilled"||rr.status!=="fulfilled"};}
  if(path==="/api/genres"){const raw=await ym("/genres",token);const list=Array.isArray(raw)?raw:(raw?.genres||[]);return{genres:list.map((g:any)=>({id:id(g.id??g.name),name:g.name||g.title||"Жанр",image:g.image??g.coverUri??null,subGenres:(g.subGenres||[]).map((x:any)=>({id:id(x.id??x.name),name:x.name||x.title||"Жанр"}))})).filter((g:any)=>g.id&&g.name)};}
  if(path==="/api/releases"){try{const r=await ym("/landing3/new-releases",token),ids=(r.newReleases||[]).slice(0,48).map(id),a=ids.length?await ym("/albums",token,"POST",new URLSearchParams({"album-ids":ids.join(",")})):[];return{albums:(Array.isArray(a)?a:[]).map(album).filter(Boolean)};}catch(e){if(Number(e?.providerStatus)!==451)throw e;const items=await itunesSearch("new music 2026","album",48);return{albums:items.map((x:any)=>({id:"itunes:"+String(x.collectionId),source:"itunes",title:x.collectionName||"Альбом",year:x.releaseDate?Number(String(x.releaseDate).slice(0,4)):null,genre:x.primaryGenreName||null,coverUri:(x.artworkUrl100||"").replace("100x100bb","600x600bb")||null,trackCount:x.trackCount??null,artists:x.artistName?[{id:"itunes:"+String(x.artistId),name:x.artistName,coverUri:null,genres:[]}]:[],version:null})),fallback:true};}}
  throw Object.assign(new Error("Unsupported music API route: "+path),{status:501});
 }
-Deno.serve(async req=>{if(req.method==="OPTIONS")return new Response("ok",{headers:H});const u=new URL(req.url),path=u.searchParams.get("path")||"/api/health",route=new URL(path,"https://aurix.local"),token=req.headers.get("x-yandex-token")||"",body=req.method==="GET"?{}:await req.json().catch(()=>({}));try{return out(await run(route.pathname,route,token,body));}catch(e){const status=Number(e.providerStatus||e.status||502),detail=String(e.providerDetail||"").replace(/(OAuth|Bearer)\s+\S+/gi,"$1 [redacted]").slice(0,240);if(status>=400)console.error("[AURIX_PROVIDER_REJECTION]",JSON.stringify({path:route.pathname,status,detail}));return out({error:e.message||"Music service unavailable",reason:status>=500?"network":"provider",providerStatus:status,providerDetail:detail||null},Number(e.status||502));}});
+Deno.serve(async req=>{if(req.method==="OPTIONS")return new Response("ok",{headers:H});const u=new URL(req.url),path=u.searchParams.get("path")||"/api/health",route=new URL(path,"https://aurix.local"),token=req.headers.get("x-yandex-token")||"",body=req.method==="GET"?{}:await req.json().catch(()=>({}));try{return out(await run(route.pathname,route,token,body,req.method));}catch(e){const status=Number(e.providerStatus||e.status||502),detail=String(e.providerDetail||"").replace(/(OAuth|Bearer)\s+\S+/gi,"$1 [redacted]").slice(0,240);if(status>=400)console.error("[AURIX_PROVIDER_REJECTION]",JSON.stringify({path:route.pathname,status,detail}));return out({error:e.message||"Music service unavailable",reason:status>=500?"network":"provider",providerStatus:status,providerDetail:detail||null},Number(e.status||502));}});
