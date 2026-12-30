@@ -1,0 +1,83 @@
+from pathlib import Path
+
+p = Path("public/app.js")
+s = p.read_text(encoding="utf-8")
+
+def replace_once(old, new, label):
+    global s
+    count = s.count(old)
+    if count != 1:
+        raise SystemExit(f"AURIX web patch failed at {label}: expected 1 match, got {count}")
+    s = s.replace(old, new, 1)
+
+replace_once("""  async function api(path, opts = {}) {
+    try {
+      const res = await fetch(path, {
+        headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+        ...opts,
+      });
+      const text = await res.text();
+      try { return { ok: res.ok, status: res.status, data: JSON.parse(text) }; }
+      catch { return { ok: res.ok, status: res.status, data: text }; }
+    } catch (err) {
+      if (err?.name === "AbortError") return { ok: false, aborted: true, status: 0, data: null };
+      return { ok: false, status: 0, data: null, error: String(err) };
+    }
+  }
+""", """  const MUSIC_API_ENDPOINT = `${String(window.AURIX_SUPABASE_URL || "").replace(/\\/$/, "")}/functions/v1/aurix-music-api`;
+  const MUSIC_TOKEN_KEY = "aurix_yandex_music_token_v1";
+  function musicApiUrl(path) { return `${MUSIC_API_ENDPOINT}?path=${encodeURIComponent(path)}`; }
+  async function api(path, opts = {}) {
+    try {
+      const headers = { "Content-Type": "application/json", apikey: window.AURIX_SUPABASE_ANON_KEY || "", ...(opts.headers || {}) };
+      const token = localStorage.getItem(MUSIC_TOKEN_KEY) || "";
+      if (token) headers["x-yandex-token"] = token;
+      const res = await fetch(musicApiUrl(path), { ...opts, headers });
+      const text = await res.text();
+      let data; try { data = JSON.parse(text); } catch { data = text; }
+      if (path === "/api/auth/token" && res.ok && data?.ok && opts.body) {
+        try { localStorage.setItem(MUSIC_TOKEN_KEY, JSON.parse(opts.body).token); } catch {}
+      }
+      if (path === "/api/auth/logout" && res.ok) localStorage.removeItem(MUSIC_TOKEN_KEY);
+      return { ok: res.ok, status: res.status, data };
+    } catch (err) {
+      if (err?.name === "AbortError") return { ok: false, aborted: true, status: 0, data: null };
+      return { ok: false, status: 0, data: null, error: String(err) };
+    }
+  }
+""", "API gateway")
+replace_once("""    // Put the complete CDN URI in a query parameter. Yandex cover paths contain
+    // percent placeholders (%%) and long slash-separated paths; a wildcard path
+    // can be decoded inconsistently by WebView/HTTP routers.
+    return `/cover-image/${size}?uri=${encodeURIComponent(uri)}`;""", """    const cdn = String(uri).replace(/%%/g, size);
+    return /^https?:\\/\\//i.test(cdn) ? cdn : `https://${cdn.replace(/^\\/+/, "")}`;""", "cover CDN")
+replace_once("""        const res = await fetch(`/api/auth/device/${action}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+          signal: current.signal,
+        });""", """        const route = `/api/auth/device/${action}`;
+        const res = await fetch(musicApiUrl(route), {
+          method: "POST",
+          headers: { "Content-Type": "application/json", apikey: window.AURIX_SUPABASE_ANON_KEY || "" },
+          body: JSON.stringify(body),
+          signal: current.signal,
+        });""", "device auth gateway")
+replace_once("""    if (phase === "authorized") {
+      statusEl.textContent = "Вход подтверждён!";""", """    if (phase === "authorized") {
+      if (data?.access_token) localStorage.setItem(MUSIC_TOKEN_KEY, data.access_token);
+      statusEl.textContent = "Вход подтверждён!";""", "persist Yandex token")
+replace_once("""  function startOAuthLogin() {
+    if (isAndroidNative() && window.AndroidBridge.openOAuthLogin) window.AndroidBridge.openOAuthLogin();
+    else openDeviceAuthModal();
+  }""", """  function startOAuthLogin() {
+    if (isAndroidNative() && window.AndroidBridge.openOAuthLogin) window.AndroidBridge.openOAuthLogin();
+    else $("token-modal").classList.add("open");
+  }""", "web login fallback")
+replace_once('fetch("/api/settings", {', 'fetch(musicApiUrl("/api/settings"), {', "settings endpoint")
+replace_once('fetch("/api/playback-state", {', 'fetch(musicApiUrl("/api/playback-state"), {', "playback endpoint")
+replace_once('fetch(`/api/prefetch/${encodeURIComponent(nextTrackObj.id)}?net=${net}`, { method: "POST" }).catch(() => {});', 'api(`/api/prefetch/${encodeURIComponent(nextTrackObj.id)}?net=${net}`, { method: "POST" });', "prefetch endpoint")
+replace_once('    $("btn-token-device").addEventListener("click", openDeviceAuthModal);', '    $("btn-token-device").addEventListener("click", openDeviceAuthModal);\n    if (!isAndroidNative()) { $("btn-token-device").classList.add("hidden"); $("btn-token-device").disabled = true; }', "hide unsupported web device auth")
+
+p.write_text(s, encoding="utf-8")
+print("AURIX web API and cover routing patch applied.")
