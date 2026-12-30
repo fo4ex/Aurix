@@ -214,6 +214,9 @@ jobs:
           echo "Native libraries copied:"
           ls -lh "$ARM64_DIR" "$ARM32_DIR"
 
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Make Gradle executable
         shell: bash
         run: |
@@ -223,8 +226,12 @@ jobs:
 
           if [ -f gradlew ]; then
             chmod +x gradlew
+            echo "GRADLE_COMMAND=./gradlew" >> "$GITHUB_ENV"
+          elif command -v gradle >/dev/null 2>&1; then
+            echo "Gradle wrapper is absent; using the Gradle distribution installed by setup-gradle."
+            echo "GRADLE_COMMAND=gradle" >> "$GITHUB_ENV"
           else
-            echo "gradlew not found"
+            echo "Neither gradlew nor system Gradle is available"
             exit 1
           fi
 
@@ -235,7 +242,7 @@ jobs:
 
           cd "$ANDROID_ROOT"
 
-          ./gradlew --no-daemon --stacktrace assembleRelease
+          ${GRADLE_COMMAND} --no-daemon --stacktrace assembleRelease
 
       - name: Find APK
         id: apk
