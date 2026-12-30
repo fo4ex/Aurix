@@ -150,9 +150,9 @@ jobs:
           tag = '<script src="/aurix-required-auth.js"></script>'
           if tag not in html:
               if marker in html:
-                  html = html.replace(marker, marker + "\\n  " + tag, 1)
+                  html = html.replace(marker, marker + chr(10) + "  " + tag, 1)
               else:
-                  html = html.replace("</body>", "  " + tag + "\\n</body>", 1)
+                  html = html.replace("</body>", "  " + tag + chr(10) + "</body>", 1)
           p.write_text(html, encoding="utf-8")
           if tag not in p.read_text(encoding="utf-8"):
               raise SystemExit("Required auth script was not added")
