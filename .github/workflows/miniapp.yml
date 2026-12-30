@@ -1,4 +1,5 @@
 name: AURIX Mini App Deploy
+# Rebuild Pages after regional catalog UI update
 
 on:
   push:
