@@ -54,6 +54,7 @@ jobs:
           mkdir -p public
           cp "$MINI_APP/index.html" public/index.html
           cp web-overlays/aurix-welcome.js public/aurix-welcome.js
+          cp web-overlays/aurix-miniapp-social.js public/aurix-miniapp-social.js
 
           python3 - <<'PY'
           from pathlib import Path
@@ -65,6 +66,12 @@ jobs:
           p.write_text(html, encoding="utf-8")
           if tag not in html:
               raise SystemExit("Welcome script injection failed")
+          social_tag = '<script src="./aurix-miniapp-social.js"></script>'
+          if social_tag not in html:
+              html = html.replace("</body>", social_tag + "</body>", 1)
+          p.write_text(html, encoding="utf-8")
+          if social_tag not in html:
+              raise SystemExit("Social UI script injection failed")
           required = [
               "telegram-web-app.js",
               "tg?.initData",
@@ -79,7 +86,9 @@ jobs:
           PY
 
           node --check public/aurix-welcome.js
+          node --check public/aurix-miniapp-social.js
           echo "Published files:"
+          grep -q "./aurix-miniapp-social.js" public/index.html
           find public -maxdepth 2 -type f -print
 
       - name: Upload Pages artifact
