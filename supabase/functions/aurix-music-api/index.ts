@@ -83,7 +83,7 @@ async function run(path,u,token,body,method="GET"){
   const add=method==="POST",remove=method==="DELETE";
   if(!add&&!remove)throw Object.assign(new Error("Method not allowed"),{status:405});
   let endpoint="",payload:Record<string,string>={};
-  if(parts.length===1){const trackId=parts[0];if(!/^\\d+$/.test(trackId))throw Object.assign(new Error("Apple preview tracks cannot be saved to Yandex likes."),{status:400});endpoint=add?"/likes/tracks/add-multiple":"/likes/tracks/remove";payload={"track-ids":trackId};}
+  if(parts.length===1){const trackId=parts[0];if(!/^\d+$/.test(trackId))throw Object.assign(new Error("Apple preview tracks cannot be saved to Yandex likes."),{status:400});endpoint=add?"/likes/tracks/add-multiple":"/likes/tracks/remove";payload={"track-ids":trackId};}
   else if(parts[0]==="album"&&parts.length===2){endpoint=add?"/likes/albums/add-multiple":"/likes/albums/remove";payload={"album-ids":parts[1]};}
   else if(parts[0]==="artist"&&parts.length===2){endpoint=add?"/likes/artists/add-multiple":"/likes/artists/remove";payload={"artist-ids":parts[1]};}
   else if(parts[0]==="playlist"&&parts.length===3){endpoint=add?"/likes/playlists/add-multiple":"/likes/playlists/remove";payload={"playlist-ids":parts[1]+":"+parts[2]};}
@@ -103,7 +103,7 @@ async function run(path,u,token,body,method="GET"){
   const account=await ym("/account/about",token),profile=account.account??account,uid=profile.uid;
   if(uid==null)throw Object.assign(new Error("Не удалось определить аккаунт."),{status:401});
   const parts=path.slice("/api/playlists/".length).split("/").filter(Boolean),kind=parts[0];
-  if(!/^\\d+$/.test(kind||""))throw Object.assign(new Error("Invalid playlist ID"),{status:400});
+  if(!/^\d+$/.test(kind||""))throw Object.assign(new Error("Invalid playlist ID"),{status:400});
   if(parts.length===2&&parts[1]==="rename"&&method==="POST"){
    const title=String(body.title||"").trim().slice(0,100);if(!title)throw Object.assign(new Error("Укажите название плейлиста."),{status:400});
    await ym("/users/"+uid+"/playlists/"+kind+"/name",token,"POST",new URLSearchParams({value:title}));return{ok:true};
@@ -118,7 +118,7 @@ async function run(path,u,token,body,method="GET"){
    if(method==="POST"){
     const incoming=Array.isArray(body.tracks)?body.tracks:[{trackId:body.trackId,albumId:body.albumId}];
     const addTracks=incoming.slice(0,100).map((x:any)=>({id:String(x.trackId||""),albumId:String(x.albumId||"")}));
-    if(!addTracks.length||addTracks.some((x:any)=>!/^\\d+$/.test(x.id)||!/^\\d+$/.test(x.albumId)))throw Object.assign(new Error("Нельзя добавить трек без ID альбома источника."),{status:400});
+    if(!addTracks.length||addTracks.some((x:any)=>!/^\d+$/.test(x.id)||!/^\d+$/.test(x.albumId)))throw Object.assign(new Error("Нельзя добавить трек без ID альбома источника."),{status:400});
     diff={op:"insert",at:current.length,tracks:addTracks};
    }else{
     const index=Number(body.index);if(!Number.isInteger(index)||index<0||index>=current.length)throw Object.assign(new Error("Трек уже отсутствует в плейлисте."),{status:400});
