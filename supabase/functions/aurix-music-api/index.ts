@@ -85,7 +85,7 @@ async function regionalCatalog(){
 
 const YANDEX_OAUTH_CALLBACK = "https://jozhrylhbjcvltjtvipv.supabase.co/functions/v1/aurix-music-api?path=%2Fapi%2Fauth%2Fyandex%2Fcallback";
 const YANDEX_OAUTH_RETURN = "https://fo4ex.github.io/Aurix/";
-const enc64 = (bytes:Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/=/g,"").replace(/\\+/g,"-").replace(/\\//g,"_");
+const enc64 = (bytes:Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/=/g,"").replace(/\+/g,"-").replace(/\//g,"_");
 const dec64 = (value:string) => Uint8Array.from(atob(value.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-value.length%4)%4)),c=>c.charCodeAt(0));
 async function oauthCipherKey(secret:string){
  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(secret));
