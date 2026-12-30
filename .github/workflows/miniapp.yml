@@ -56,8 +56,6 @@ jobs:
           cp -a "$UI_ROOT"/. public/
           cp web-overlays/aurix-web-bridge.js public/aurix-web-bridge.js
 
-          # GitHub Pages hosts this project under /Aurix/, so static assets
-          # must use relative URLs instead of domain-root paths.
           python3 - <<'PY'
           from pathlib import Path
           p = Path("public/index.html")
@@ -82,25 +80,19 @@ jobs:
           auth.write_text(auth_text, encoding="utf-8")
 
           required = [
-              'href="./styles.css"',
-              'src="./shader.js"',
-              'src="./app.js"',
-              'src="./aurix-auth.js"',
-              'telegram-web-app.js',
-              'aurix-web-bridge.js',
-              'id="view-home"',
-              'id="view-search"',
-              'id="view-collection"',
-              'id="web-audio"',
+              'href="./styles.css"', 'src="./shader.js"', 'src="./app.js"',
+              'src="./aurix-auth.js"', 'telegram-web-app.js', 'aurix-web-bridge.js',
+              'id="view-home"', 'id="view-search"', 'id="view-collection"', 'id="web-audio"',
           ]
           for item in required:
               if item not in html:
                   raise SystemExit(f"Full AURIX UI verification failed: {item}")
           if 'window.location.origin + window.location.pathname' not in auth_text:
               raise SystemExit("Browser OAuth callback URL was not configured")
-          print("Full AURIX UI verified: home, search, collection, player, Telegram bridge and web OAuth callback.")
+          print("Full AURIX UI verified.")
           PY
 
+          python3 web-overlays/patch-aurix-web.py
           node --check public/app.js
           node --check public/shader.js
           node --check public/aurix-auth.js
