@@ -15,7 +15,10 @@ else:
     start = s.find("  async function api(path, opts = {}) {")
     if start < 0:
         raise SystemExit("Could not locate existing API helper")
-    brace = s.find("{", start)
+    brace = s.find(") {", start)
+    if brace < 0:
+        raise SystemExit("Could not locate API helper body")
+    brace += 2
     depth = 0
     quote = None
     escaped = False
