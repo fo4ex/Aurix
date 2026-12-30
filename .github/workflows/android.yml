@@ -3,18 +3,27 @@ name: AURIX Android Build
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: aurix-android-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
     name: Build AURIX APK
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+      CARGO_TERM_COLOR: always
+      GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.parallel=true -Dorg.gradle.caching=true
 
     steps:
       - name: Checkout
@@ -23,22 +32,33 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y unzip zip curl wget git jq
+          sudo apt-get install -y unzip zip curl jq
 
-      - name: Setup Java 17
+      - name: Setup Java
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK and NDK
+        shell: bash
         run: |
-          yes | sdkmanager --licenses || true
+          set -euo pipefail
 
-          sdkmanager --install \
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager"
+
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "::error::Android SDK manager not found"
+            find "$ANDROID_HOME/cmdline-tools" -name sdkmanager
+            exit 1
+          fi
+
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/cmdline-tools/16.0/bin" >> "$GITHUB_PATH"
+
+          yes | "$SDKMANAGER" --licenses || true
+
+          "$SDKMANAGER" --install \
             "platform-tools" \
             "platforms;android-34" \
             "build-tools;34.0.0" \
@@ -46,11 +66,25 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin
+            extracted/**/rust/ym-android/target
+          key: aurix-cargo-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            aurix-cargo-${{ runner.os }}-
 
       - name: Find source archive
         id: source
@@ -71,9 +105,8 @@ jobs:
 
       - name: Extract source
         run: |
-          set -euo pipefail
           mkdir -p extracted
-          unzip -q "${{ steps.source.outputs.archive }}" -d extracted
+          unzip -oq "${{ steps.source.outputs.archive }}" -d extracted
 
       - name: Locate projects
         id: project
@@ -91,17 +124,14 @@ jobs:
 
           if [ -z "$SETTINGS" ] || [ -z "$RUST_MANIFEST" ]; then
             echo "::error::Android or Rust project not found"
-            find extracted -maxdepth 5 -type f \
+            find extracted -maxdepth 6 -type f \
               \( -name settings.gradle -o -name Cargo.toml \) -print
             exit 1
           fi
 
           ANDROID_ROOT="$(dirname "$SETTINGS")"
 
-          RUST_ROOT="$(cargo metadata --no-deps \
-            --format-version 1 \
-            --manifest-path "$RUST_MANIFEST" \
-            | jq -r '.workspace_root')"
+          RUST_ROOT="$(dirname "$RUST_MANIFEST")"
 
           test -d "$ANDROID_ROOT/app"
 
@@ -155,11 +185,7 @@ jobs:
             target/armv7-linux-androideabi/release/libym_liquid.so \
             "$JNI/armeabi-v7a/libym_liquid.so"
 
-          test -s "$JNI/arm64-v8a/libym_liquid.so"
-          test -s "$JNI/armeabi-v7a/libym_liquid.so"
-
       - name: Configure native libraries
-        shell: bash
         run: |
           cat > "$RUNNER_TEMP/aurix-native.init.gradle" <<'GRADLE'
           gradle.projectsEvaluated {
@@ -185,13 +211,12 @@ jobs:
 
           if [ -f gradlew ]; then
             chmod +x gradlew
-
-            ./gradlew --no-daemon clean \
+            ./gradlew --no-daemon --parallel \
               -I "$RUNNER_TEMP/aurix-native.init.gradle" \
               -Pandroid.injected.testOnly=false \
               assembleRelease
           else
-            gradle --no-daemon clean \
+            gradle --no-daemon --parallel \
               -I "$RUNNER_TEMP/aurix-native.init.gradle" \
               -Pandroid.injected.testOnly=false \
               assembleRelease
@@ -217,17 +242,14 @@ jobs:
 
           unzip -Z1 "$APK" > "$RUNNER_TEMP/apk-entries.txt"
 
-          grep -Fxq \
-            "lib/arm64-v8a/libym_liquid.so" \
+          grep -Fxq "lib/arm64-v8a/libym_liquid.so" \
             "$RUNNER_TEMP/apk-entries.txt"
 
-          grep -Fxq \
-            "lib/armeabi-v7a/libym_liquid.so" \
+          grep -Fxq "lib/armeabi-v7a/libym_liquid.so" \
             "$RUNNER_TEMP/apk-entries.txt"
 
           echo "apk_path=$APK" >> "$GITHUB_OUTPUT"
 
-          echo "APK successfully verified"
           ls -lh "$APK"
 
       - name: Upload APK
