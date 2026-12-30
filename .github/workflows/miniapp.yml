@@ -21,18 +21,19 @@ concurrency:
 
 jobs:
   deploy:
+    runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-
-    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Pages
+      - name: Enable GitHub Pages
         uses: actions/configure-pages@v5
+        with:
+          enablement: true
 
       - name: Extract Mini App
         shell: bash
@@ -51,9 +52,8 @@ jobs:
             | head -n 1)"
 
           if [ -z "$INDEX" ]; then
-            echo "ERROR: index.html not found in source archive."
-            echo "Archive contents:"
-            find extracted -maxdepth 4 -type f | head -200
+            echo "::error::index.html not found in ZIP archive"
+            find extracted -maxdepth 5 -type f | head -200
             exit 1
           fi
 
@@ -61,9 +61,9 @@ jobs:
           mkdir -p public
           cp -a "$SITE_DIR"/. public/
 
-          echo "Published source: $SITE_DIR"
-          echo "Website files:"
-          find public -maxdepth 2 -type f | head -100
+          echo "Mini App source: $SITE_DIR"
+          echo "Published files:"
+          find public -maxdepth 3 -type f | head -150
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
