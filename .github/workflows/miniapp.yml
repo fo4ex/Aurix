@@ -76,22 +76,91 @@ jobs:
           grep -nE '^(import |export |class |function |const [A-Za-z_$][A-Za-z0-9_$]* ?=|document\.addEventListener|window\.)' public/app.js | head -240 || true
           echo "::endgroup::"
 
-      - name: Audit authentication and icon wiring
+      - name: Enforce Yandex Music login and icon fallbacks
         shell: bash
         run: |
           set -euo pipefail
-          echo "::group::AURIX auth module"
-          sed -n '1,320p' public/aurix-auth.js
-          echo "::endgroup::"
-          echo "::group::AURIX subscription module"
-          sed -n '1,220p' public/aurix-subscriptions.js
-          echo "::endgroup::"
-          echo "::group::App auth and icon references"
-          grep -nE -i 'auth|oauth|yandex|icon|svg|lucide|fontawesome|supabase' public/app.js | head -260 || true
-          echo "::endgroup::"
-          echo "::group::Script and icon references in HTML"
-          grep -nE -i 'script|icon|svg|oauth|auth' public/index.html | tail -160 || true
-          echo "::endgroup::"
+          cat > public/aurix-required-auth.js <<'EOF'
+          (() => {
+            "use strict";
+            const isMusicAccountConnected = () => {
+              const accountControls = document.getElementById("set-auth-extra");
+              return !!accountControls && !accountControls.classList.contains("hidden");
+            };
+
+            const overlay = document.createElement("section");
+            overlay.id = "aurix-required-yandex-auth";
+            overlay.setAttribute("role", "dialog");
+            overlay.setAttribute("aria-modal", "true");
+            overlay.setAttribute("aria-labelledby", "aurix-required-auth-title");
+            overlay.innerHTML = [
+              '<div class="aurix-required-auth-card">',
+              '<div class="aurix-required-auth-mark" aria-hidden="true">A</div>',
+              '<h2 id="aurix-required-auth-title">Войдите через Яндекс ID</h2>',
+              '<p>Для использования AURIX Music необходимо подключить музыкальный аккаунт Яндекса.</p>',
+              '<button type="button" id="aurix-required-auth-button">Войти через Яндекс</button>',
+              '<p class="aurix-required-auth-note">После успешного входа приложение откроется автоматически.</p>',
+              '</div>'
+            ].join("");
+            document.body.appendChild(overlay);
+
+            const style = document.createElement("style");
+            style.textContent = [
+              '#aurix-required-yandex-auth{position:fixed;inset:0;z-index:9998;display:none;align-items:center;justify-content:center;padding:24px;background:rgba(4,6,10,.94);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}',
+              '#aurix-required-yandex-auth.is-visible{display:flex}',
+              '.aurix-required-auth-card{width:min(100%,390px);padding:28px 22px;text-align:center;border:1px solid rgba(255,255,255,.12);border-radius:26px;background:linear-gradient(155deg,#171e2b,#090c13);box-shadow:0 24px 80px rgba(0,0,0,.5)}',
+              '.aurix-required-auth-mark{display:grid;place-items:center;width:58px;height:58px;margin:0 auto 18px;border-radius:19px;background:#48a9ff;color:#06101c;font-size:28px;font-weight:900}',
+              '.aurix-required-auth-card h2{margin:0 0 10px;color:#fff;font-size:22px}',
+              '.aurix-required-auth-card p{color:rgba(255,255,255,.72);line-height:1.5}',
+              '#aurix-required-auth-button{width:100%;min-height:48px;margin-top:12px;border:0;border-radius:15px;background:#48a9ff;color:#06101c;font-size:16px;font-weight:800;cursor:pointer}',
+              '.aurix-required-auth-note{font-size:12px;margin:14px 0 0}',
+              '.modal-backdrop.open{z-index:10000!important}',
+              'svg:not(.svg-defs){display:inline-block;flex-shrink:0;vertical-align:middle;overflow:visible;color:inherit}',
+              '.svg-defs{display:block;width:0;height:0;overflow:hidden}'
+            ].join("");
+            document.head.appendChild(style);
+
+            const refresh = () => {
+              const authenticated = isMusicAccountConnected();
+              overlay.classList.toggle("is-visible", !authenticated);
+              document.documentElement.classList.toggle("aurix-login-required", !authenticated);
+            };
+            document.getElementById("aurix-required-auth-button").addEventListener("click", () => {
+              const loginButton = document.getElementById("btn-set-oauth") || document.getElementById("btn-col-oauth");
+              if (loginButton) loginButton.click();
+            });
+            const observe = () => {
+              const target = document.getElementById("set-auth-extra");
+              if (target) new MutationObserver(refresh).observe(target, { attributes: true, attributeFilter: ["class"] });
+              const collectionPrompt = document.getElementById("col-auth-card");
+              if (collectionPrompt) new MutationObserver(refresh).observe(collectionPrompt, { attributes: true, attributeFilter: ["class"] });
+              refresh();
+            };
+            if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", observe, { once: true });
+            else observe();
+            window.setInterval(refresh, 900);
+          })();
+          EOF
+
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("public/index.html")
+          html = p.read_text(encoding="utf-8")
+          marker = '<script src="/aurix-subscriptions.js"></script>'
+          tag = '<script src="/aurix-required-auth.js"></script>'
+          if tag not in html:
+              if marker in html:
+                  html = html.replace(marker, marker + "\\n  " + tag, 1)
+              else:
+                  html = html.replace("</body>", "  " + tag + "\\n</body>", 1)
+          p.write_text(html, encoding="utf-8")
+          if tag not in p.read_text(encoding="utf-8"):
+              raise SystemExit("Required auth script was not added")
+          PY
+
+          node --check public/aurix-required-auth.js
+          grep -q 'aurix-required-auth.js' public/index.html
+          echo "Mandatory Yandex Music login guard and inline SVG fallbacks installed."
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
