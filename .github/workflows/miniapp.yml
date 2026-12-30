@@ -57,6 +57,7 @@ jobs:
           cp -a "$UI_ROOT"/. public/
           cp web-overlays/aurix-web-bridge.js public/aurix-web-bridge.js
           cp web-overlays/aurix-miniapp-social.js public/aurix-miniapp-social.js
+          cp web-overlays/aurix-yandex-oauth.js public/aurix-yandex-oauth.js
 
           python3 - <<'PY'
           from pathlib import Path
@@ -83,14 +84,14 @@ jobs:
           if html.count(app_script) != 1 or html.count(config_script) != 1:
               raise SystemExit("Expected exactly one app.js and supabase-config.js script tag")
           html = html.replace(app_script, "", 1)
-          html = html.replace(config_script, config_script + "\n  " + app_script, 1)
+          html = html.replace(config_script, config_script + "\n  <script src=\"./aurix-yandex-oauth.js\"></script>\n  " + app_script, 1)
           if html.index(config_script) > html.index(app_script):
               raise SystemExit("Supabase config must load before app.js")
           import os
           asset_version = os.environ.get("GITHUB_SHA", "")[:12] or "dev"
           for attr, asset in (("href", "styles.css"), ("src", "shader.js"), ("src", "app.js"),
                               ("src", "supabase-config.js"), ("src", "aurix-auth.js"),
-                              ("src", "aurix-subscriptions.js"), ("src", "aurix-web-bridge.js"), ("src", "aurix-miniapp-social.js")):
+                              ("src", "aurix-subscriptions.js"), ("src", "aurix-web-bridge.js"), ("src", "aurix-miniapp-social.js"), ("src", "aurix-yandex-oauth.js")):
               html = html.replace(f'{attr}="./{asset}"', f'{attr}="./{asset}?v={asset_version}"')
           p.write_text(html, encoding="utf-8")
 
@@ -104,7 +105,7 @@ jobs:
 
           required = [
               'href="./styles.css?v=', 'src="./shader.js?v=', 'src="./app.js?v=',
-              'src="./aurix-auth.js?v=', 'src="./aurix-subscriptions.js?v=', 'src="./aurix-web-bridge.js?v=', 'telegram-web-app.js', 'aurix-web-bridge.js',
+              'src="./aurix-auth.js?v=', 'src="./aurix-subscriptions.js?v=', 'src="./aurix-web-bridge.js?v=', 'src="./aurix-yandex-oauth.js?v=', 'telegram-web-app.js', 'aurix-web-bridge.js', 'aurix-yandex-oauth.js',
               'id="view-home"', 'id="view-search"', 'id="view-collection"', 'id="web-audio"',
           ]
           for item in required:
@@ -121,6 +122,7 @@ jobs:
           node --check public/aurix-auth.js
           node --check public/aurix-subscriptions.js
           node --check public/aurix-web-bridge.js
+          node --check public/aurix-yandex-oauth.js
           test -s public/styles.css
           test -s public/supabase-config.js
           echo "Published full frontend:"
