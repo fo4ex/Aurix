@@ -54,12 +54,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           ARCHIVE="$(find . -maxdepth 2 -type f \
             -iname 'AURIX-miniapp-social-release-candidate.zip' \
             -print -quit)"
 
           if [ -z "$ARCHIVE" ]; then
-            echo "AURIX source archive not found"
+            echo "::error::AURIX source archive not found"
             find . -type f -iname '*.zip'
             exit 1
           fi
@@ -67,7 +68,9 @@ jobs:
           echo "archive=$ARCHIVE" >> "$GITHUB_OUTPUT"
 
       - name: Extract source
+        shell: bash
         run: |
+          set -euo pipefail
           mkdir -p extracted
           unzip -q "${{ steps.source.outputs.archive }}" -d extracted
 
@@ -81,21 +84,28 @@ jobs:
             \( -name settings.gradle -o -name settings.gradle.kts \) \
             -print -quit)"
 
-          RUST_MANIFEST="$(find extracted -path '*/rust/ym-android/Cargo.toml' \
+          RUST_MANIFEST="$(find extracted \
+            -path '*/rust/ym-android/Cargo.toml' \
             -print -quit)"
 
           if [ -z "$SETTINGS" ] || [ -z "$RUST_MANIFEST" ]; then
-            echo "Android or Rust project not found"
-            find extracted -maxdepth 5 -type f | head -200
+            echo "::error::Android or Rust project not found"
+            find extracted -maxdepth 6 -type f | head -200
             exit 1
           fi
 
           ANDROID_ROOT="$(dirname "$SETTINGS")"
-          RUST_ROOT="$(cargo metadata --no-deps --format-version 1 \
-            --manifest-path "$RUST_MANIFEST" | jq -r '.workspace_root')"
+
+          RUST_ROOT="$(cargo metadata --no-deps \
+            --format-version 1 \
+            --manifest-path "$RUST_MANIFEST" \
+            | jq -r '.workspace_root')"
 
           echo "android_root=$ANDROID_ROOT" >> "$GITHUB_OUTPUT"
           echo "rust_root=$RUST_ROOT" >> "$GITHUB_OUTPUT"
+
+          echo "Android project: $ANDROID_ROOT"
+          echo "Rust project: $RUST_ROOT"
 
       - name: Build Rust native libraries
         working-directory: ${{ steps.project.outputs.rust_root }}
@@ -122,19 +132,22 @@ jobs:
             "CXX_aarch64-linux-android=$TOOLCHAIN/aarch64-linux-android23-clang++" \
             "AR_aarch64-linux-android=$TOOLCHAIN/llvm-ar" \
             cargo build --locked --release \
-              -p ym-android --target aarch64-linux-android
+              -p ym-android \
+              --target aarch64-linux-android
 
           env \
             "CC_armv7-linux-androideabi=$ARM" \
             "CXX_armv7-linux-androideabi=$TOOLCHAIN/armv7a-linux-androideabi23-clang++" \
             "AR_armv7-linux-androideabi=$TOOLCHAIN/llvm-ar" \
             cargo build --locked --release \
-              -p ym-android --target armv7-linux-androideabi
+              -p ym-android \
+              --target armv7-linux-androideabi
 
           ANDROID_ROOT="${{ steps.project.outputs.android_root }}"
           JNI_LIBS="$ANDROID_ROOT/app/src/main/jniLibs"
 
-          mkdir -p "$JNI_LIBS/arm64-v8a" "$JNI_LIBS/armeabi-v7a"
+          mkdir -p "$JNI_LIBS/arm64-v8a"
+          mkdir -p "$JNI_LIBS/armeabi-v7a"
 
           install -m 0644 \
             target/aarch64-linux-android/release/libym_liquid.so \
@@ -159,14 +172,29 @@ jobs:
 
       - name: Verify APK
         working-directory: ${{ steps.project.outputs.android_root }}
+        shell: bash
         run: |
           set -euo pipefail
 
           APK="app/build/outputs/apk/release/app-release.apk"
-          test -f "$APK"
 
+          if [ ! -s "$APK" ]; then
+            echo "::error::APK was not created"
+            find app/build/outputs -type f -name '*.apk' 2>/dev/null || true
+            exit 1
+          fi
+
+          echo "APK file found:"
+          ls -lh "$APK"
+
+          echo "Checking APK archive..."
+          unzip -tq "$APK"
+
+          echo "Native libraries inside APK:"
           unzip -l "$APK" | grep -E \
             'lib/(arm64-v8a|armeabi-v7a)/libym_liquid\.so'
+
+          echo "APK verification completed"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
