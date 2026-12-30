@@ -67,7 +67,7 @@ jobs:
               raise SystemExit("Welcome script injection failed")
           required = [
               "telegram-web-app.js",
-              "Telegram.WebApp.initData",
+              "tg?.initData",
               "/functions/v1/aurix-miniapp",
           ]
           for item in required:
