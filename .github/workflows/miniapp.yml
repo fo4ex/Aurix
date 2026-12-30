@@ -67,6 +67,15 @@ jobs:
           echo "Published AURIX UI:"
           find public -maxdepth 3 -type f | sort | head -200
 
+          echo "::group::AURIX UI source audit"
+          echo "--- index.html ---"
+          sed -n '1,220p' public/index.html
+          echo "--- styles.css ---"
+          sed -n '1,280p' public/styles.css
+          echo "--- app.js structure ---"
+          grep -nE '^(import |export |class |function |const [A-Za-z_$][A-Za-z0-9_$]* ?=|document\.addEventListener|window\.)' public/app.js | head -240 || true
+          echo "::endgroup::"
+
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
