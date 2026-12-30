@@ -117,5 +117,39 @@ replace_once("""    if (!res.ok || !res.data || res.data.offline) {
 
 replace_once("""    const fullStreamUrl = `${window.location.origin}${meta.streamUrl}`;""", """    const fullStreamUrl = /^https?:\\/\\//i.test(meta.streamUrl) ? meta.streamUrl : `${window.location.origin}${meta.streamUrl}`;""", "absolute preview URLs")
 
+replace_once("""  async function downloadTrack(track, sourceBtn = null) {
+    if (!track) return;
+    if (typeof window.aurixCanDownloadOffline === "function" && !window.aurixCanDownloadOffline()) {
+      showToast("Офлайн-загрузка доступна с Premium или Lifetime AURIX");
+      return;
+    }
+    const net = getNetType();
+    if (state.settings.wifiOnlyDownload && net === "cellular") {""", """  async function downloadTrack(track, sourceBtn = null) {
+    if (!track) return;
+    if (typeof window.aurixCanDownloadOffline === "function" && !window.aurixCanDownloadOffline()) {
+      showToast("Офлайн-загрузка доступна с Premium или Lifetime AURIX");
+      return;
+    }
+    const net = getNetType();
+    if (!isAndroidNative()) {
+      if (track.source !== "audius" || !track.downloadable) {
+        showToast("Этот источник не предоставляет разрешённое скачивание полного трека.");
+        return;
+      }
+      const downloadTab = window.open("about:blank", "_blank");
+      showToast("Проверяю разрешение на скачивание: " + track.title);
+      const meta = await api("/api/download-meta/" + encodeURIComponent(track.id));
+      if (!meta.ok || !meta.data?.downloadUrl) {
+        if (downloadTab) downloadTab.close();
+        showToast(meta.data?.error || "Скачивание недоступно для этого трека.");
+        return;
+      }
+      if (downloadTab) downloadTab.location.href = meta.data.downloadUrl;
+      else window.location.href = meta.data.downloadUrl;
+      showToast("Открываю файл для скачивания");
+      return;
+    }
+    if (state.settings.wifiOnlyDownload && net === "cellular") {""", "authorized Audius browser downloads");
+
 p.write_text(s, encoding="utf-8")
 print("AURIX web API, cover routing, and provider error-state patch applied.")
