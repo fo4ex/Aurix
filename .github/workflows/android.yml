@@ -1,4 +1,3 @@
-
 name: Build AURIX Android APK
 
 on:
@@ -9,6 +8,8 @@ on:
     paths:
       - ".github/workflows/android.yml"
       - "AURIX-miniapp-social-release-candidate.zip"
+      - "web-overlays/**"
+      - "supabase/functions/**"
 
 permissions:
   contents: read
@@ -38,92 +39,44 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-
           if [ ! -x "$SDKMANAGER" ]; then
             SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)"
           fi
-
           if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
             echo "Android SDK manager not found"
             find "$ANDROID_HOME" -maxdepth 4 -type f -name sdkmanager || true
             exit 1
           fi
-
           yes | "$SDKMANAGER" --licenses || true
-
-          "$SDKMANAGER" \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0" \
-            "ndk;27.2.12479018"
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
 
       - name: Extract AURIX source
         shell: bash
         run: |
           set -euo pipefail
-
           ARCHIVE="AURIX-miniapp-social-release-candidate.zip"
-
-          if [ ! -f "$ARCHIVE" ]; then
-            echo "Source archive not found: $ARCHIVE"
-            exit 1
-          fi
-
+          test -f "$ARCHIVE" || { echo "Source archive not found: $ARCHIVE"; exit 1; }
           mkdir -p extracted
           unzip -q "$ARCHIVE" -d extracted
-
-          echo "Archive contents:"
           find extracted -maxdepth 5 -type f | head -n 200
 
       - name: Locate Android and Rust projects
         shell: bash
         run: |
           set -euo pipefail
-
-          SETTINGS="$(find "$GITHUB_WORKSPACE/extracted" -type f \
-            -name settings.gradle -o -name settings.gradle.kts | head -n 1)"
-
-          if [ -z "$SETTINGS" ]; then
-            echo "Android Gradle settings file not found"
-            exit 1
-          fi
-
+          SETTINGS="$(find "$GITHUB_WORKSPACE/extracted" -type f \( -name settings.gradle -o -name settings.gradle.kts \) | head -n 1)"
+          test -n "$SETTINGS" || { echo "Android Gradle settings file not found"; exit 1; }
           ANDROID_ROOT="$(realpath "$(dirname "$SETTINGS")")"
-
-          RUST_MANIFEST="$(find "$GITHUB_WORKSPACE/extracted" -type f \
-            -name Cargo.toml | grep '/ym-android/' | head -n 1 || true)"
-
-          if [ -z "$RUST_MANIFEST" ]; then
-            RUST_MANIFEST="$(find "$GITHUB_WORKSPACE/extracted" -type f \
-              -name Cargo.toml | head -n 1 || true)"
-          fi
-
-          if [ -z "$RUST_MANIFEST" ]; then
-            echo "Rust Cargo.toml not found in extracted archive"
-            exit 1
-          fi
-
+          RUST_MANIFEST="$(find "$GITHUB_WORKSPACE/extracted" -type f -name Cargo.toml | grep '/ym-android/' | head -n 1 || true)"
+          if [ -z "$RUST_MANIFEST" ]; then RUST_MANIFEST="$(find "$GITHUB_WORKSPACE/extracted" -type f -name Cargo.toml | head -n 1 || true)"; fi
+          test -n "$RUST_MANIFEST" || { echo "Rust Cargo.toml not found"; exit 1; }
           RUST_MANIFEST="$(realpath "$RUST_MANIFEST")"
-
           echo "ANDROID_ROOT=$ANDROID_ROOT" >> "$GITHUB_ENV"
           echo "RUST_MANIFEST=$RUST_MANIFEST" >> "$GITHUB_ENV"
-
-          echo "Android project: $ANDROID_ROOT"
-          echo "Rust manifest: $RUST_MANIFEST"
-
-          cargo metadata \
-            --no-deps \
-            --format-version 1 \
-            --manifest-path "$RUST_MANIFEST" \
-            > cargo-metadata.json
-
-          TARGET_DIR="$(python3 -c \
-            'import json; print(json.load(open("cargo-metadata.json"))["target_directory"])')"
-
+          cargo metadata --no-deps --format-version 1 --manifest-path "$RUST_MANIFEST" > cargo-metadata.json
+          TARGET_DIR="$(python3 -c 'import json; print(json.load(open("cargo-metadata.json"))["target_directory"])')"
           echo "TARGET_DIR=$TARGET_DIR" >> "$GITHUB_ENV"
-          echo "Cargo target directory: $TARGET_DIR"
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -134,27 +87,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
           NDK="$ANDROID_HOME/ndk/27.2.12479018"
-
-          if [ ! -d "$NDK" ]; then
-            echo "Android NDK not found: $NDK"
-            exit 1
-          fi
-
+          test -d "$NDK" || { echo "Android NDK not found: $NDK"; exit 1; }
           TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
-
           echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$NDK" >> "$GITHUB_ENV"
-
           echo "CC_aarch64_linux_android=$TOOLCHAIN/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
           echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$TOOLCHAIN/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
           echo "AR_aarch64_linux_android=$TOOLCHAIN/llvm-ar" >> "$GITHUB_ENV"
-
           echo "CC_armv7_linux_androideabi=$TOOLCHAIN/armv7a-linux-androideabi24-clang" >> "$GITHUB_ENV"
           echo "CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER=$TOOLCHAIN/armv7a-linux-androideabi24-clang" >> "$GITHUB_ENV"
           echo "AR_armv7_linux_androideabi=$TOOLCHAIN/llvm-ar" >> "$GITHUB_ENV"
-
           echo "CC=$TOOLCHAIN/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
           echo "CXX=$TOOLCHAIN/aarch64-linux-android24-clang++" >> "$GITHUB_ENV"
 
@@ -162,110 +105,44 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
-          echo "Building ARM64..."
-          cargo build \
-            --release \
-            --manifest-path "$RUST_MANIFEST" \
-            --target aarch64-linux-android
-
-          echo "Building ARMv7..."
-          cargo build \
-            --release \
-            --manifest-path "$RUST_MANIFEST" \
-            --target armv7-linux-androideabi
-
-          echo "Rust build completed"
+          cargo build --release --manifest-path "$RUST_MANIFEST" --target aarch64-linux-android
+          cargo build --release --manifest-path "$RUST_MANIFEST" --target armv7-linux-androideabi
 
       - name: Locate and copy native libraries
         shell: bash
         run: |
           set -euo pipefail
-
-          LIBRARY="$(find "$TARGET_DIR" -type f \
-            -name 'libym_liquid.so' \
-            -path '*/aarch64-linux-android/release/*' | head -n 1)"
-
-          if [ -z "$LIBRARY" ]; then
-            echo "ARM64 libym_liquid.so not found"
-            find "$TARGET_DIR" -name '*.so' || true
-            exit 1
-          fi
-
+          LIBRARY="$(find "$TARGET_DIR" -type f -name 'libym_liquid.so' -path '*/aarch64-linux-android/release/*' | head -n 1)"
+          test -n "$LIBRARY" || { echo "ARM64 libym_liquid.so not found"; find "$TARGET_DIR" -name '*.so' || true; exit 1; }
           ARM64_DIR="$ANDROID_ROOT/app/src/main/jniLibs/arm64-v8a"
           ARM32_DIR="$ANDROID_ROOT/app/src/main/jniLibs/armeabi-v7a"
-
           mkdir -p "$ARM64_DIR" "$ARM32_DIR"
-
           cp "$LIBRARY" "$ARM64_DIR/libym_liquid.so"
-
-          ARM32_LIBRARY="$(find "$TARGET_DIR" -type f \
-            -name 'libym_liquid.so' \
-            -path '*/armv7-linux-androideabi/release/*' | head -n 1)"
-
-          if [ -z "$ARM32_LIBRARY" ]; then
-            echo "ARMv7 libym_liquid.so not found"
-            find "$TARGET_DIR" -name '*.so' || true
-            exit 1
-          fi
-
+          ARM32_LIBRARY="$(find "$TARGET_DIR" -type f -name 'libym_liquid.so' -path '*/armv7-linux-androideabi/release/*' | head -n 1)"
+          test -n "$ARM32_LIBRARY" || { echo "ARMv7 libym_liquid.so not found"; exit 1; }
           cp "$ARM32_LIBRARY" "$ARM32_DIR/libym_liquid.so"
-
-          echo "Native libraries copied:"
-          ls -lh "$ARM64_DIR" "$ARM32_DIR"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-
-      - name: Make Gradle executable
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          cd "$ANDROID_ROOT"
-
-          if [ -f gradlew ]; then
-            chmod +x gradlew
-            echo "GRADLE_COMMAND=./gradlew" >> "$GITHUB_ENV"
-          elif command -v gradle >/dev/null 2>&1; then
-            echo "Gradle wrapper is absent; using the Gradle distribution installed by setup-gradle."
-            echo "GRADLE_COMMAND=gradle" >> "$GITHUB_ENV"
-          else
-            echo "Neither gradlew nor system Gradle is available"
-            exit 1
-          fi
 
       - name: Build APK
         shell: bash
         run: |
           set -euo pipefail
-
           cd "$ANDROID_ROOT"
-
-          ${GRADLE_COMMAND} --no-daemon --stacktrace assembleRelease
+          if [ -f gradlew ]; then chmod +x gradlew; ./gradlew --no-daemon --stacktrace assembleRelease
+          else gradle --no-daemon --stacktrace assembleRelease
+          fi
 
       - name: Find APK
-        id: apk
         shell: bash
         run: |
           set -euo pipefail
-
-          APK="$(find "$ANDROID_ROOT" -type f \
-            -path '*/build/outputs/apk/*/*.apk' \
-            | head -n 1)"
-
-          if [ -z "$APK" ]; then
-            echo "APK was not generated"
-            find "$ANDROID_ROOT" -type f -name '*.apk' || true
-            exit 1
-          fi
-
-          mkdir -p "$GITHUB_WORKSPACE/output"
-          cp "$APK" "$GITHUB_WORKSPACE/output/AURIX.apk"
-
-          echo "APK_PATH=$GITHUB_WORKSPACE/output/AURIX.apk" >> "$GITHUB_ENV"
-
-          ls -lh "$GITHUB_WORKSPACE/output/AURIX.apk"
+          APK="$(find "$ANDROID_ROOT" -type f -path '*/build/outputs/apk/*/*.apk' | head -n 1)"
+          test -n "$APK" || { echo "APK was not generated"; find "$ANDROID_ROOT" -name '*.apk' || true; exit 1; }
+          mkdir -p output
+          cp "$APK" output/AURIX.apk
+          ls -lh output/AURIX.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -274,23 +151,3 @@ jobs:
           path: output/AURIX.apk
           if-no-files-found: error
           retention-days: 14
-
-      - name: Notify Telegram about APK build
-        if: always() && env.TELEGRAM_BOT_TOKEN != '' && env.TELEGRAM_CHAT_ID != ''
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          BUILD_STATUS: ${{ job.status }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ "$BUILD_STATUS" = "success" ]; then
-            MESSAGE="✅ AURIX APK готов! Сборка завершилась успешно. APK: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-          else
-            MESSAGE="❌ Сборка AURIX APK завершилась со статусом: ${BUILD_STATUS}. Логи: ${RUN_URL}"
-          fi
-          curl --fail --silent --show-error --max-time 20 \
-            -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
-            --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
-            --data-urlencode "text=${MESSAGE}"
