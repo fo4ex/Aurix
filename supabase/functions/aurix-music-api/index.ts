@@ -82,8 +82,69 @@ async function regionalCatalog(){
  }));
  return{sections,sources:Array.from(providerUsed),focus:["US","CIS","Central Asia"],notice:"В каталоге показаны только треки с подключённым полноценным потоком. Превью Apple Music исключены."};
 }
+
+const YANDEX_OAUTH_CALLBACK = "https://jozhrylhbjcvltjtvipv.supabase.co/functions/v1/aurix-music-api?path=%2Fapi%2Fauth%2Fyandex%2Fcallback";
+const YANDEX_OAUTH_RETURN = "https://fo4ex.github.io/Aurix/";
+const enc64 = (bytes:Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/=/g,"").replace(/\\+/g,"-").replace(/\\//g,"_");
+const dec64 = (value:string) => Uint8Array.from(atob(value.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-value.length%4)%4)),c=>c.charCodeAt(0));
+async function oauthCipherKey(secret:string){
+ const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(secret));
+ return await crypto.subtle.importKey("raw",digest,{name:"AES-GCM"},false,["encrypt","decrypt"]);
+}
+async function yandexOAuthStart(body:any){
+ const clientId=Deno.env.get("AURIX_YANDEX_OAUTH_ID"),secret=Deno.env.get("AURIX_YANDEX_OAUTH_SECRET");
+ if(!clientId||!secret)throw Object.assign(new Error("Yandex OAuth secrets are not configured in Supabase."),{status:503});
+ const verifier=String(body.verifier||""),nonce=String(body.nonce||"");
+ if(!/^[A-Za-z0-9_-]{43,128}$/.test(verifier)||!/^[A-Za-z0-9_-]{20,100}$/.test(nonce))throw Object.assign(new Error("Invalid OAuth PKCE parameters."),{status:400});
+ const challenge=enc64(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier))));
+ const iv=crypto.getRandomValues(new Uint8Array(12));
+ const payload=new TextEncoder().encode(JSON.stringify({v:1,ts:Date.now(),nonce,verifier}));
+ const cipher=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},await oauthCipherKey(secret),payload));
+ const packed=new Uint8Array(iv.length+cipher.length);packed.set(iv);packed.set(cipher,iv.length);
+ const state=enc64(packed);
+ const auth=new URL("https://oauth.yandex.ru/authorize");
+ auth.searchParams.set("response_type","code");
+ auth.searchParams.set("client_id",clientId);
+ auth.searchParams.set("redirect_uri",YANDEX_OAUTH_CALLBACK);
+ auth.searchParams.set("state",state);
+ auth.searchParams.set("code_challenge",challenge);
+ auth.searchParams.set("code_challenge_method","S256");
+ auth.searchParams.set("force_confirm","yes");
+ return {authorizeUrl:auth.toString()};
+}
+async function yandexOAuthCallback(route:URL){
+ const secret=Deno.env.get("AURIX_YANDEX_OAUTH_SECRET"),clientId=Deno.env.get("AURIX_YANDEX_OAUTH_ID");
+ let nonce="";
+ const redirect=(params:Record<string,string>)=>{
+  const target=new URL(YANDEX_OAUTH_RETURN);
+  target.hash=new URLSearchParams(params).toString();
+  return new Response(null,{status:302,headers:{...H,location:target.toString()}});
+ };
+ try{
+  if(!secret||!clientId)throw new Error("OAuth is not configured.");
+  const state=route.searchParams.get("state")||"",code=route.searchParams.get("code")||"";
+  if(route.searchParams.has("error"))throw new Error(route.searchParams.get("error_description")||route.searchParams.get("error")||"Yandex authorization failed.");
+  if(!state||!code)throw new Error("Yandex did not return an authorization code.");
+  const packed=dec64(state);
+  if(packed.length<30)throw new Error("Invalid OAuth state.");
+  const iv=packed.slice(0,12),cipher=packed.slice(12);
+  const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv},await oauthCipherKey(secret),cipher);
+  const data=JSON.parse(new TextDecoder().decode(plain));
+  nonce=String(data.nonce||"");
+  if(data.v!==1||!nonce||Date.now()-Number(data.ts)>10*60*1000||Date.now()<Number(data.ts))throw new Error("OAuth state expired. Please try again.");
+  const form=new URLSearchParams({grant_type:"authorization_code",code,client_id:clientId,client_secret:secret,redirect_uri:YANDEX_OAUTH_CALLBACK,code_verifier:String(data.verifier||"")});
+  const response=await fetch("https://oauth.yandex.ru/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded","accept":"application/json"},body:form,signal:AbortSignal.timeout(15000)});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||!result.access_token)throw new Error(result.error_description||result.error||"Could not exchange Yandex authorization code.");
+  return redirect({yandex_oauth_token:String(result.access_token),yandex_oauth_state:nonce});
+ }catch(error){
+  return redirect({yandex_oauth_error:String((error as Error)?.message||"Yandex authorization failed").slice(0,180),...(nonce?{yandex_oauth_state:nonce}:{})});
+ }
+}
+
 async function run(path,u,token,body,method="GET"){
  if(path==="/api/health")return{ok:true,service:"aurix-music-api"};
+ if(path==="/api/auth/yandex/start"&&method==="POST")return await yandexOAuthStart(body);
  if(path==="/api/auth/token"){const t=String(body.token||"").replace(/^\s*(OAuth|Bearer)\s+/i,"");const a=await ym("/account/about",t);const p=a.account??a;if(!p.uid)throw Object.assign(new Error("Yandex account check failed"),{status:401});return{ok:true,account:{authenticated:true,uid:p.uid,login:p.login||null,displayName:p.displayName||p.fullName||p.login||null,email:p.defaultEmail||null,hasPlus:!!a.hasPlus}};}
  if(path==="/api/auth/logout")return{ok:true};
  if(path==="/api/bootstrap"||path==="/api/account"){if(!token)return{account:{authenticated:false},settings:{},likedIds:[],likedAlbumIds:[],likedArtistIds:[],offlineTracks:[],searchHistory:[],activeDownloads:[],playbackState:null,cacheStats:{tracks:0,covers:0}};const a=await ym("/account/about",token),p=a.account??a;return{account:{authenticated:!!p.uid,uid:p.uid,login:p.login||null,displayName:p.displayName||p.fullName||p.login||null,hasPlus:!!a.hasPlus},settings:{},likedIds:[],likedAlbumIds:[],likedArtistIds:[],offlineTracks:[],searchHistory:[],activeDownloads:[],playbackState:null,cacheStats:{tracks:0,covers:0}};}
@@ -224,4 +285,4 @@ async function run(path,u,token,body,method="GET"){
  if(path==="/api/releases"){const r=await ym("/landing3/new-releases",token),ids=(r.newReleases||[]).slice(0,48).map(id),a=ids.length?await ym("/albums",token,"POST",new URLSearchParams({"album-ids":ids.join(",")})):[];return{albums:(Array.isArray(a)?a:[]).map(album).filter(Boolean)};}
  throw Object.assign(new Error("Unsupported music API route: "+path),{status:501});
 }
-Deno.serve(async req=>{if(req.method==="OPTIONS")return new Response("ok",{headers:H});const u=new URL(req.url),path=u.searchParams.get("path")||"/api/health",route=new URL(path,"https://aurix.local"),token=req.headers.get("x-yandex-token")||"",body=req.method==="GET"?{}:await req.json().catch(()=>({}));try{return out(await run(route.pathname,route,token,body,req.method));}catch(e){const status=Number(e.providerStatus||e.status||502),detail=String(e.providerDetail||"").replace(/(OAuth|Bearer)\s+\S+/gi,"$1 [redacted]").slice(0,240);if(status>=400)console.error("[AURIX_PROVIDER_REJECTION]",JSON.stringify({path:route.pathname,status,detail}));return out({error:e.message||"Music service unavailable",reason:status>=500?"network":"provider",providerStatus:status,providerDetail:detail||null},Number(e.status||502));}});
+Deno.serve(async req=>{if(req.method==="OPTIONS")return new Response("ok",{headers:H});const u=new URL(req.url),path=u.searchParams.get("path")||"/api/health",route=new URL(path,"https://aurix.local"),token=req.headers.get("x-yandex-token")||"",body=req.method==="GET"?{}:await req.json().catch(()=>({}));try{if(route.pathname==="/api/auth/yandex/callback")return await yandexOAuthCallback(route);return out(await run(route.pathname,route,token,body,req.method));}catch(e){const status=Number(e.providerStatus||e.status||502),detail=String(e.providerDetail||"").replace(/(OAuth|Bearer)\s+\S+/gi,"$1 [redacted]").slice(0,240);if(status>=400)console.error("[AURIX_PROVIDER_REJECTION]",JSON.stringify({path:route.pathname,status,detail}));return out({error:e.message||"Music service unavailable",reason:status>=500?"network":"provider",providerStatus:status,providerDetail:detail||null},Number(e.status||502));}});
