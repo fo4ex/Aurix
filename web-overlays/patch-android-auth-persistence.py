@@ -42,7 +42,7 @@ else:
     if end is None:
         raise SystemExit("Could not parse existing API helper")
 
-new = r'''  const MUSIC_API_ENDPOINT = `${String(window.AURIX_SUPABASE_URL || "").replace(/\\/$/, "")}/functions/v1/aurix-music-api`;
+new = r'''  const MUSIC_API_ENDPOINT = `${String(window.AURIX_SUPABASE_URL || "").replace(/\/$/, "")}/functions/v1/aurix-music-api`;
   const MUSIC_TOKEN_KEY = "aurix_yandex_music_token_v1";
   // Android runs the Rust API on localhost. Keep auth in its persistent auth.json,
   // never in WebView localStorage: the Rust server port changes after each launch.
