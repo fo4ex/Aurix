@@ -81,7 +81,8 @@ replace_once("""    if (phase === "authorized") {
       statusEl.textContent = "Вход подтверждён!";""", "persist Yandex token")
 replace_once("""  function startOAuthLogin() {
     if (isAndroidNative() && window.AndroidBridge.openOAuthLogin) window.AndroidBridge.openOAuthLogin();
-    else openDeviceAuthModal();
+    else if (window.aurixStartYandexOAuth) window.aurixStartYandexOAuth().catch((error) => showToast(error?.message || "Не удалось войти через Яндекс"));
+    else showToast("Авторизация Яндекса ещё загружается. Попробуйте ещё раз.");
   }""", """  function startOAuthLogin() {
     if (isAndroidNative() && window.AndroidBridge.openOAuthLogin) window.AndroidBridge.openOAuthLogin();
     else $("token-modal").classList.add("open");
