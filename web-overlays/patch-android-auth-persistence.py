@@ -72,13 +72,14 @@ new = r'''  const MUSIC_API_ENDPOINT = `${String(window.AURIX_SUPABASE_URL || ""
     }
   }'''
 s = s[:start] + new + s[end:]
-s = s.replace(
-    "if (data?.access_token) localStorage.setItem(MUSIC_TOKEN_KEY, data.access_token);",
-    "if (!isAndroidNative() && data?.access_token) localStorage.setItem(MUSIC_TOKEN_KEY, data.access_token);"
+s = re.sub(
+    r"if\\s*\\(\\s*data\\??\\.access_token\\s*\\)\\s*localStorage\\.setItem\\(MUSIC_TOKEN_KEY,\\s*data\\.access_token\\);",
+    "if (!isAndroidNative() && data?.access_token) localStorage.setItem(MUSIC_TOKEN_KEY, data.access_token);",
+    s
 )
 if "return isAndroidNative() ? path :" not in s:
     raise SystemExit("Native API routing verification failed")
-if "if (!isAndroidNative() && data?.access_token)" not in s:
-    raise SystemExit("Native token persistence verification failed")
+if re.search(r"if\\s*\\(\\s*data\\??\\.access_token\\s*\\)\\s*localStorage\\.setItem\\(MUSIC_TOKEN_KEY", s):
+    raise SystemExit("Unprotected WebView token persistence remains")
 p.write_text(s, encoding="utf-8")
 print("Android auth persistence routing applied.")
