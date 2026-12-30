@@ -165,11 +165,14 @@ jobs:
           import re
           p = Path("public/index.html")
           html = p.read_text(encoding="utf-8")
-          html = re.sub(r"""((?:src|href)\\s*=\\s*["'])/(?!/)""", r"\\1./", html, flags=re.IGNORECASE)
+          html = (html
+              .replace('href="/', 'href="./')
+              .replace('src="/', 'src="./')
+              .replace("href='/", "href='./")
+              .replace("src='/", "src='./"))
           p.write_text(html, encoding="utf-8")
-          for match in re.findall(r'(?:src|href)\\s*=\\s*["\\']([^"\\']+)["\\']', html, flags=re.IGNORECASE):
-              if match.startswith("/") and not match.startswith("//"):
-                  raise SystemExit(f"Root-relative asset URL remains: {match}")
+          if 'href="/' in html or 'src="/' in html or "href='/" in html or "src='/" in html:
+              raise SystemExit("Root-relative asset URL remains")
           if './styles.css' not in html:
               raise SystemExit("Stylesheet reference missing after Pages path normalization")
           if './aurix-required-auth.js' not in html:
