@@ -76,6 +76,23 @@ jobs:
           grep -nE '^(import |export |class |function |const [A-Za-z_$][A-Za-z0-9_$]* ?=|document\.addEventListener|window\.)' public/app.js | head -240 || true
           echo "::endgroup::"
 
+      - name: Audit authentication and icon wiring
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "::group::AURIX auth module"
+          sed -n '1,320p' public/aurix-auth.js
+          echo "::endgroup::"
+          echo "::group::AURIX subscription module"
+          sed -n '1,220p' public/aurix-subscriptions.js
+          echo "::endgroup::"
+          echo "::group::App auth and icon references"
+          grep -nE -i 'auth|oauth|yandex|icon|svg|lucide|fontawesome|supabase' public/app.js | head -260 || true
+          echo "::endgroup::"
+          echo "::group::Script and icon references in HTML"
+          grep -nE -i 'script|icon|svg|oauth|auth' public/index.html | tail -160 || true
+          echo "::endgroup::"
+
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
