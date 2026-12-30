@@ -55,6 +55,7 @@ jobs:
           mkdir -p public
           cp -a "$UI_ROOT"/. public/
           cp web-overlays/aurix-web-bridge.js public/aurix-web-bridge.js
+          cp web-overlays/aurix-miniapp-social.js public/aurix-miniapp-social.js
 
           python3 - <<'PY'
           from pathlib import Path
@@ -69,6 +70,9 @@ jobs:
           bridge = '<script src="./aurix-web-bridge.js"></script>'
           if bridge not in html:
               html = html.replace("</body>", bridge + "\n</body>", 1)
+          social = '<script src="./aurix-miniapp-social.js"></script>'
+          if social not in html:
+              html = html.replace("</body>", social + "\n</body>", 1)
 
           # app.js computes the API endpoint immediately at evaluation time.
           # Load the Supabase URL/key config before app.js so it never builds
@@ -85,7 +89,7 @@ jobs:
           asset_version = os.environ.get("GITHUB_SHA", "")[:12] or "dev"
           for attr, asset in (("href", "styles.css"), ("src", "shader.js"), ("src", "app.js"),
                               ("src", "supabase-config.js"), ("src", "aurix-auth.js"),
-                              ("src", "aurix-subscriptions.js"), ("src", "aurix-web-bridge.js")):
+                              ("src", "aurix-subscriptions.js"), ("src", "aurix-web-bridge.js"), ("src", "aurix-miniapp-social.js")):
               html = html.replace(f'{attr}="./{asset}"', f'{attr}="./{asset}?v={asset_version}"')
           p.write_text(html, encoding="utf-8")
 
