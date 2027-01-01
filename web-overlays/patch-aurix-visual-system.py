@@ -71,6 +71,7 @@ if "AURIX_VISUAL_SYSTEM_V1" not in html:
     html = html.replace(script_anchor, script_anchor + "\n" + controller, 1)
 html = html.replace('<span class="aurix-plan-price">1999 ⭐</span>', '<span class="aurix-plan-price">999 / 1500 ⭐</span>')
 html = html.replace('1999 ⭐', '999 / 1500 ⭐')
+html = html.replace('Купить за 999 / 1500 ⭐', 'Lifetime от 999 ⭐')
 html = html.replace('Купить за 1999 ⭐', 'Lifetime от 999 ⭐')
 html = html.replace('Пожизненный доступ к Premium-функциям AURIX.', 'Все возможности Premium навсегда, Lifetime-темы, золотой профиль, особая заставка, значки и будущие Premium-функции.')
 html = html.replace('Без рекламы AURIX и дополнительные функции подписки после их подключения.', 'Premium Themes, Animated Covers, Ultra Equalizer, Smart Mix, Crossfade, Sleep Timer, Listening Stats, Custom Player, Lyrics Design, Visualizer, Wrapped и AI DJ.')
