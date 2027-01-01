@@ -130,7 +130,7 @@ window.__aurixApplyConnectHandoff = async function (payload) {
   if (pos > 0) setTimeout(() => seekToMs(pos), 850);
   if (payload.is_playing !== true) setTimeout(() => { if (state.isPlaying) togglePlayPause(); }, 1100);
   return true;
-};""""
+};"""
 if "window.__aurixApplyConnectHandoff" not in js:
     if "  bindEvents();" not in js:
         raise SystemExit("AURIX app init marker missing")
