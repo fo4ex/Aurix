@@ -223,3 +223,26 @@ $$;
 revoke all on function public.aurix_create_star_order(text,uuid,bigint,text) from public,anon,authenticated;
 grant execute on function public.aurix_create_star_order(text,uuid,bigint,text) to service_role;
 """, encoding="utf-8")
+
+
+# Keep Yandex Music as the only active catalog provider. Legacy Audius helpers
+# remain in the archive untouched, but are never used as a fallback.
+music_api = root / "supabase/functions/aurix-music-api/index.ts"
+if music_api.exists():
+    source = music_api.read_text(encoding="utf-8")
+    old_home_fallback = '''  const fallback=await fallbackHomeCatalog();
+  const failed=cr.status==="rejected"?cr.reason:rr.status==="rejected"?rr.reason:null;
+  const status=Number(failed?.providerStatus||failed?.status||0);
+  return{...fallback,providerNotice:status?"Яндекс Музыка вернула отказ "+status+". Главная загружена из Audius.":"Главная загружена из Audius."};
+'''
+    new_home_fallback = '''  const failed=cr.status==="rejected"?cr.reason:rr.status==="rejected"?rr.reason:null;
+  const status=Number(failed?.providerStatus||failed?.status||0);
+  return{chartTitle:"Чарт Яндекс Музыки",chartTracks:[],newReleases:[],personalPlaylists:[],vibeTracks:[],vibeSessionId:null,vibeBatchId:null,vibePromoBan:false,partial:true,fallback:false,sources:["yandex"],providerNotice:status?"Яндекс Музыка временно недоступна (HTTP "+status+"). Повтори попытку позже.":"Яндекс Музыка временно недоступна. Повтори попытку позже."};
+'''
+    if "fallbackHomeCatalog();" in source:
+        if old_home_fallback not in source:
+            raise SystemExit("Unexpected Yandex home fallback block; refusing an unsafe replacement")
+        source = source.replace(old_home_fallback, new_home_fallback, 1)
+        music_api.write_text(source, encoding="utf-8")
+    if "fallbackHomeCatalog();" in source:
+        raise SystemExit("Legacy catalog fallback is still active")
