@@ -95,7 +95,7 @@ body.aurix-visualizer-focused #vibe-canvas{filter:saturate(1.35) brightness(1.2)
     styles.write_text(css, encoding="utf-8")
 
 sub = subs.read_text(encoding="utf-8")
-sub = sub.replace('currentPlan = lifetime ? "lifetime" : premium ? "premium" : "free";','currentPlan = lifetime ? "lifetime" : premium ? "premium" : "free";\\n    window.aurixCurrentPlan = currentPlan;')
+sub = sub.replace('currentPlan = lifetime ? "lifetime" : premium ? "premium" : "free";','currentPlan = lifetime ? "lifetime" : premium ? "premium" : "free";\n    window.aurixCurrentPlan = currentPlan;')
 sub = sub.replace('"1999 Telegram Stars"', '"Первые 10 — 999 ⭐ · далее 1500 ⭐"')
 sub = sub.replace('lifetimeButton.textContent = lifetime ? "Lifetime активен" : "Купить за 1999 ⭐";', 'lifetimeButton.textContent = lifetime ? "Lifetime активен" : "Lifetime от 999 ⭐";')
 sub = sub.replace('"Telegram Stars: Premium — 99 ⭐ / 30 дней; Lifetime — 1999 ⭐. Подписка активируется только после подтверждения Telegram. Автопродления нет."', '"Telegram Stars: Premium — 99 ⭐ / 30 дней; Lifetime — первые 10 покупок по 999 ⭐, затем 1500 ⭐. Точную цену подтвердит бот перед оплатой. Автопродления нет."')
