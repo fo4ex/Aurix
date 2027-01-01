@@ -34,6 +34,7 @@ hero = """        <section class="aurix-welcome-hero" id="aurix-welcome-hero">
             <button id="aurix-studio-mix"><b>✧</b><strong>Smart Mix</strong><small>Запустить Мою волну</small></button>
             <button id="aurix-studio-sleep"><b>◴</b><strong>Sleep Timer</strong><small>Таймер остановки музыки</small></button>
             <button id="aurix-studio-eq"><b>≋</b><strong>Ultra Equalizer</strong><small>Настроить звучание</small></button>
+            <button id="aurix-studio-visualizer"><b>◉</b><strong>Visualizer</strong><small>Анимированная сцена «Моя волна»</small></button>
             <button id="aurix-studio-theme"><b>✦</b><strong>Premium Themes</strong><small id="aurix-studio-theme-label">Сменить оформление</small></button>
           </div><div id="aurix-insight-output" class="aurix-insight-output" aria-live="polite" hidden></div>
         </section>
@@ -57,6 +58,7 @@ controller = """  <script>/* AURIX_VISUAL_SYSTEM_V1 */
   $('aurix-studio-stats')?.addEventListener('click',()=>stats(false));$('aurix-studio-wrapped')?.addEventListener('click',()=>stats(true));
   $('aurix-studio-mix')?.addEventListener('click',()=>{$('btn-vibe-play')?.click();notify('Запускаем Мою волну — подборку Яндекс Музыки.');});
   $('aurix-studio-sleep')?.addEventListener('click',()=>$('pmenu-sleep')?.click());$('aurix-studio-eq')?.addEventListener('click',()=>$('pmenu-eq')?.click());
+  $('aurix-studio-visualizer')?.addEventListener('click',()=>{document.body.classList.toggle('aurix-visualizer-focused');notify(document.body.classList.contains('aurix-visualizer-focused')?'Визуальная сцена усилена. Открой главную «Моя волна».':'Обычный режим визуальной сцены.');});
   const themes=['violet','ocean','sunset','gold'];let themeIndex=0;try{themeIndex=Math.max(0,themes.indexOf(localStorage.getItem('aurix-theme')||'violet'));}catch(_){}
   const applyTheme=()=>{document.body.classList.remove(...themes.map(x=>'aurix-theme-'+x));document.body.classList.add('aurix-theme-'+themes[themeIndex]);try{localStorage.setItem('aurix-theme',themes[themeIndex]);}catch(_){}if($('aurix-studio-theme-label'))$('aurix-studio-theme-label').textContent=themes[themeIndex].toUpperCase()+' · нажми для смены';};
   $('aurix-studio-theme')?.addEventListener('click',()=>{const premium=window.aurixCurrentPlan==='premium'||window.aurixCurrentPlan==='lifetime';const next=(themeIndex+1)%themes.length;if(next>0&&!premium){notify('Эта тема доступна в Premium.');$('btn-profile')?.click();return;}themeIndex=next;applyTheme();});
@@ -87,6 +89,7 @@ if "AURIX_VISUAL_SYSTEM_V1" not in css:
 """
     css += """
 /* AURIX_STUDIO_V2 */
+body.aurix-visualizer-focused #vibe-canvas{filter:saturate(1.35) brightness(1.2);opacity:1}body.aurix-visualizer-focused .vibe-stage{box-shadow:0 0 48px #8c70d533;border-color:#b49aff66}body.aurix-visualizer-focused .aurix-hero-disc{animation-duration:7s;box-shadow:0 0 62px #9274ff88}
 .aurix-studio-section{margin:0 14px 24px}.aurix-studio-section header small{display:block;color:#b6a4ff;font-size:8px;letter-spacing:.16em;font-weight:800;margin:0 0 4px}.aurix-studio-section header h2{margin:0;font-size:19px}.aurix-studio-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:12px}.aurix-studio-grid button{min-height:91px;text-align:left;padding:12px;border-radius:17px;border:1px solid #ffffff16;background:linear-gradient(145deg,#26243d,#141622);color:#fff;box-shadow:0 8px 22px #0004}.aurix-studio-grid button b{display:grid;place-items:center;width:26px;height:26px;border-radius:9px;background:#ffffff15;color:#d5c5ff;margin-bottom:7px}.aurix-studio-grid strong,.aurix-studio-grid small{display:block}.aurix-studio-grid strong{font-size:11px}.aurix-studio-grid small{margin-top:4px;color:#d4d0e88a;font-size:9px}.aurix-insight-output{margin-top:10px;padding:14px;border-radius:16px;border:1px solid #b49aff40;background:#8c70d51c;color:#fff;font-size:12px;line-height:1.5}.aurix-insight-output p{margin:6px 0 0;color:#ded9ef}.aurix-theme-ocean .aurix-welcome-hero,.aurix-theme-ocean .aurix-studio-grid button{background-image:linear-gradient(135deg,#0d3441,#122330 75%,#10121d)}.aurix-theme-sunset .aurix-welcome-hero,.aurix-theme-sunset .aurix-studio-grid button{background-image:linear-gradient(135deg,#482638,#241c30 75%,#15121d)}.aurix-theme-gold .aurix-welcome-hero,.aurix-theme-gold .aurix-studio-grid button{background-image:linear-gradient(135deg,#47391b,#262116 75%,#15130e)}.aurix-theme-gold .aurix-brand-line b{background:linear-gradient(140deg,#ffe29a,#b7832e)}
 """
     styles.write_text(css, encoding="utf-8")
