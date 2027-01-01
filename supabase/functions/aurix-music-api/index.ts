@@ -98,7 +98,8 @@ async function yandexOAuthStart(body:any){
  if(!/^[A-Za-z0-9_-]{43,128}$/.test(verifier)||!/^[A-Za-z0-9_-]{20,100}$/.test(nonce))throw Object.assign(new Error("Invalid OAuth PKCE parameters."),{status:400});
  const challenge=enc64(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier))));
  const iv=crypto.getRandomValues(new Uint8Array(12));
- const payload=new TextEncoder().encode(JSON.stringify({v:1,ts:Date.now(),nonce,verifier}));
+ const requestedReturn=String(body.returnTo||YANDEX_OAUTH_RETURN);const allowedReturns=new Set([YANDEX_OAUTH_RETURN,"https://fo4ex.github.io/Aurix/miniapp/"]);if(!allowedReturns.has(requestedReturn))throw Object.assign(new Error("Invalid OAuth return URL."),{status:400});
+ const payload=new TextEncoder().encode(JSON.stringify({v:1,ts:Date.now(),nonce,verifier,returnTo:requestedReturn}));
  const cipher=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},await oauthCipherKey(secret),payload));
  const packed=new Uint8Array(iv.length+cipher.length);packed.set(iv);packed.set(cipher,iv.length);
  const state=enc64(packed);
@@ -115,8 +116,9 @@ async function yandexOAuthStart(body:any){
 async function yandexOAuthCallback(route:URL){
  const secret=Deno.env.get("AURIX_YANDEX_OAUTH_SECRET"),clientId=Deno.env.get("AURIX_YANDEX_OAUTH_ID");
  let nonce="";
+ let oauthReturn=YANDEX_OAUTH_RETURN;
  const redirect=(params:Record<string,string>)=>{
-  const target=new URL(YANDEX_OAUTH_RETURN);
+  const target=new URL(oauthReturn);
   target.hash=new URLSearchParams(params).toString();
   return new Response(null,{status:302,headers:{...H,location:target.toString()}});
  };
@@ -131,12 +133,14 @@ async function yandexOAuthCallback(route:URL){
   const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv},await oauthCipherKey(secret),cipher);
   const data=JSON.parse(new TextDecoder().decode(plain));
   nonce=String(data.nonce||"");
+  const requestedReturn=String(data.returnTo||YANDEX_OAUTH_RETURN);
+  if([YANDEX_OAUTH_RETURN,"https://fo4ex.github.io/Aurix/miniapp/"].includes(requestedReturn))oauthReturn=requestedReturn;
   if(data.v!==1||!nonce||Date.now()-Number(data.ts)>10*60*1000||Date.now()<Number(data.ts))throw new Error("OAuth state expired. Please try again.");
   const form=new URLSearchParams({grant_type:"authorization_code",code,client_id:clientId,client_secret:secret,redirect_uri:YANDEX_OAUTH_CALLBACK,code_verifier:String(data.verifier||"")});
   const response=await fetch("https://oauth.yandex.ru/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded","accept":"application/json"},body:form,signal:AbortSignal.timeout(15000)});
   const result=await response.json().catch(()=>({}));
   if(!response.ok||!result.access_token)throw new Error(result.error_description||result.error||"Could not exchange Yandex authorization code.");
-  return redirect({yandex_oauth_token:String(result.access_token),yandex_oauth_state:nonce});
+  return redirect({yandex_oauth_token:String(result.access_token),yandex_oauth_state:nonce,yandex_oauth_return:String(data.returnTo||YANDEX_OAUTH_RETURN)});
  }catch(error){
   return redirect({yandex_oauth_error:String((error as Error)?.message||"Yandex authorization failed").slice(0,180),...(nonce?{yandex_oauth_state:nonce}:{})});
  }
