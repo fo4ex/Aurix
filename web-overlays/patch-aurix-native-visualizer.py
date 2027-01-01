@@ -58,6 +58,31 @@ if "aurixVisualizer?.release()" not in s[s.find("override fun onDestroy"):]:
     s = s.replace(marker, marker + "\n        try { aurixVisualizer?.enabled = false; aurixVisualizer?.release() } catch (_: Exception) {}\n        aurixVisualizer = null", 1)
 service.write_text(s, encoding="utf-8")
 
+# Keep a pending enable request until a MediaPlayer audio session exists.
+s = service.read_text(encoding="utf-8")
+if "aurixVisualizerRequested" not in s:
+    s = s.replace(
+        '    @Volatile private var aurixWaveformJson: String = "[]"\\n',
+        '    @Volatile private var aurixWaveformJson: String = "[]"\\n    @Volatile private var aurixVisualizerRequested: Boolean = false\\n',
+        1
+    )
+    s = s.replace(
+        "    fun setAurixVisualizerEnabled(enabled: Boolean) {\\n",
+        "    fun setAurixVisualizerEnabled(enabled: Boolean) {\\n        aurixVisualizerRequested = enabled\\n",
+        1
+    )
+    s = s.replace(
+        "        attachAudioEffects(nmp.audioSessionId)\\n",
+        "        attachAudioEffects(nmp.audioSessionId)\\n        if (aurixVisualizerRequested) setAurixVisualizerEnabled(true)\\n",
+        1
+    )
+    s = s.replace(
+        "                attachAudioEffects(player.audioSessionId)\\n",
+        "                attachAudioEffects(player.audioSessionId)\\n                if (aurixVisualizerRequested) setAurixVisualizerEnabled(true)\\n",
+        1
+    )
+    service.write_text(s, encoding="utf-8")
+
 a = activity.read_text(encoding="utf-8")
 if "fun setAurixVisualizerEnabled" not in a:
     marker = "        @JavascriptInterface\n        fun setLoudnessNorm(enabled: Boolean) {"
