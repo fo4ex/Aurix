@@ -209,6 +209,30 @@ Deno.serve(async(req)=>{
    const sharedTracks=friendHistory.filter((x:any)=>mineTracks.has(String(x.track_id))).slice(0,20).map((x:any)=>({track_id:x.track_id,title:x.title,artist:x.artist}));
    return reply({generated_from_history:true,your_events:history.length,friend_events:friendHistory.length,shared_artists:shared,shared_tracks:sharedTracks,overlap_artist_count:shared.length,overlap_track_count:sharedTracks.length});
   }
+  if(action==="device_register"){
+   const hash=String(body.device_key_hash??"").toLowerCase(),name=String(body.device_name??"AURIX device").trim().slice(0,80)||"AURIX device",platform=String(body.platform??"unknown").toLowerCase();
+   if(!/^[a-f0-9]{64}$/.test(hash)||!["android","ios","web","desktop","unknown"].includes(platform))return reply({error:"Некорректные данные устройства."},400);
+   const rows=await write("aurix_devices?on_conflict=user_id,device_key_hash","POST",{user_id:userId,device_name:name,platform,device_key_hash:hash,is_active:true,last_seen_at:new Date().toISOString()},"resolution=merge-duplicates,return=representation");
+   return reply({registered:true,device:rows?.[0]??null});
+  }
+  if(action==="device_handoff_create"){
+   const source=String(body.source_device_id??""),target=String(body.target_device_id??""),track=String(body.track_id??"").slice(0,128),position=Math.max(0,Math.min(86400000,Math.floor(Number(body.position_ms)||0)));
+   const queue=Array.isArray(body.queue)?body.queue.slice(0,100).map((x:any)=>({id:String(x.id??"").slice(0,128),title:String(x.title??"").slice(0,200),artist:String(x.artist??"").slice(0,200)})).filter((x:any)=>x.id&&x.title):[];
+   if(!uuid(source)||!uuid(target)||source===target)return reply({error:"Выбери два разных устройства."},400);
+   const owned=await rest("aurix_devices?user_id=eq."+userId+"&id=in.("+source+","+target+")&is_active=eq.true&select=id");
+   if(owned.length!==2)return reply({error:"Оба устройства должны быть зарегистрированы в твоём аккаунте."},403);
+   const rows=await write("aurix_device_handoffs","POST",{user_id:userId,source_device_id:source,target_device_id:target,track_id:track||null,position_ms:position,is_playing:body.is_playing===true,queue,expires_at:new Date(Date.now()+120000).toISOString()});
+   return reply({created:true,handoff_id:rows?.[0]?.id,expires_in_seconds:120});
+  }
+  if(action==="device_handoff_accept"){
+   const id=String(body.handoff_id??""),device=String(body.target_device_id??"");
+   if(!uuid(id)||!uuid(device))return reply({error:"Некорректная сессия передачи."},400);
+   const owned=await rest("aurix_devices?id=eq."+device+"&user_id=eq."+userId+"&is_active=eq.true&select=id&limit=1");
+   if(!owned.length)return reply({error:"Это устройство не зарегистрировано в аккаунте."},403);
+   const rows=await write("aurix_device_handoffs?id=eq."+id+"&user_id=eq."+userId+"&target_device_id=eq."+device+"&consumed_at=is.null&expires_at=gt."+encodeURIComponent(new Date().toISOString()),"PATCH",{consumed_at:new Date().toISOString()},"return=representation");
+   if(!rows?.length)return reply({error:"Передача истекла, уже использована или предназначена другому устройству."},404);
+   return reply({accepted:true,playback:{track_id:rows[0].track_id,position_ms:rows[0].position_ms,is_playing:rows[0].is_playing,queue:rows[0].queue}});
+  }
   if(action==="devices")return reply({devices:await rest("aurix_devices?user_id=eq."+userId+"&is_active=eq.true&select=id,device_name,platform,last_seen_at&order=last_seen_at.desc&limit=20")});
   if(action==="owner_summary"){
    if(user.app_metadata?.role!=="owner")return reply({error:"Owner access required"},403);
