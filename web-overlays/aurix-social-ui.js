@@ -2,7 +2,8 @@
  "use strict";
  const $=id=>document.getElementById(id),root=$("view-social");
  if(!root)return;
- const client=()=>window.aurixSupabase||null;\n let currentDeviceId=localStorage.getItem("aurix-connect-device-id")||"";
+ const client=()=>window.aurixSupabase||null;
+ let currentDeviceId=localStorage.getItem("aurix-connect-device-id")||"";
  const note=(id,msg,bad=false)=>{const e=$(id);if(e){e.textContent=msg;e.style.color=bad?"#ff9b9b":"";}};
  async function api(action,extra={}){const c=client();if(!c)throw new Error("Войди в аккаунт AURIX.");const r=await c.functions.invoke("aurix-social",{body:{action,...extra}});if(r.error)throw new Error(r.data?.error||r.error.message);if(r.data?.error)throw new Error(r.data.error);return r.data||{};}
  const el=(tag,cls,value)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(value!==undefined)e.textContent=String(value);return e;};
