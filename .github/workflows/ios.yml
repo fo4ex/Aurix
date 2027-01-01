@@ -1,0 +1,52 @@
+name: Build AURIX iOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - ios-native-shell
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build for iOS Simulator
+        run: |
+          xcodebuild \
+            -project ios/AURIX.xcodeproj \
+            -scheme AURIX \
+            -sdk iphonesimulator \
+            -configuration Release \
+            -derivedDataPath build/ios \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package simulator app for inspection
+        run: |
+          APP="$(find build/ios/Build/Products/Release-iphonesimulator -maxdepth 1 -name 'AURIX.app' -print -quit)"
+          test -n "$APP"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" build/AURIX-iOS-Simulator.zip
+
+      - name: Upload simulator build
+        uses: actions/upload-artifact@v4
+        with:
+          name: AURIX-iOS-Simulator
+          path: build/AURIX-iOS-Simulator.zip
+          retention-days: 14
