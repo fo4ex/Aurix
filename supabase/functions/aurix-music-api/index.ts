@@ -173,6 +173,7 @@ async function fallbackHomeCatalog(){
 
 async function run(path,u,token,body,method="GET"){
  if(path==="/api/health")return{ok:true,service:"aurix-music-api"};
+ if(path==="/api/auth/yandex/status")return{configured:!!(Deno.env.get("AURIX_YANDEX_OAUTH_ID")&&Deno.env.get("AURIX_YANDEX_OAUTH_SECRET")),provider:"yandex"};
  if(path==="/api/auth/yandex/start"&&method==="POST")return await yandexOAuthStart(body);
  if(path==="/api/auth/token"){const t=String(body.token||"").replace(/^\s*(OAuth|Bearer)\s+/i,"");const a=await ym("/account/about",t);const p=a.account??a;if(!p.uid)throw Object.assign(new Error("Yandex account check failed"),{status:401});return{ok:true,account:{authenticated:true,uid:p.uid,login:p.login||null,displayName:p.displayName||p.fullName||p.login||null,email:p.defaultEmail||null,hasPlus:!!a.hasPlus}};}
  if(path==="/api/auth/logout")return{ok:true};
