@@ -182,11 +182,8 @@ jobs:
           # In a browser/Mini App, use the Yandex ID OAuth flow; Android keeps its native dialog.
           app_js = Path("public/miniapp/app.js")
           js = app_js.read_text(encoding="utf-8")
-          old = 'else openDeviceAuthModal();'
-          new = 'else if (window.aurixStartYandexOAuth) window.aurixStartYandexOAuth(window.location.origin + window.location.pathname); else openDeviceAuthModal();'
-          if old not in js:
-              raise SystemExit("Could not locate web OAuth entry point in app.js")
-          js = js.replace(old, new, 1)
+          if "window.aurixStartYandexOAuth" not in js:
+              raise SystemExit("Web OAuth entry point is missing from the patched AURIX app.js")
           # Complete the app's existing token validation after OAuth returns.
           callback = '  bindEvents();'
           completion = '''  const oauthToken = localStorage.getItem("aurix_yandex_music_token_v1");
