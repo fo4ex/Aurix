@@ -89,7 +89,7 @@ window.__aurixGetConnectState = function () {
   })).filter(t => t.id && t.title);
   return { track_id: String(state.currentTrack?.id || ""), position_ms: Math.max(0, Math.floor(state.positionMs || 0)), is_playing: state.isPlaying === true, queue };
 };
-window.__aurixApplyConnectHandoff = async function (payload) {
+window.__aurixPlayRecommendationQueue = async function (items) {\n  const tracks = (Array.isArray(items) ? items : []).map(t => ({ id: String(t.track_id || t.id || ""), title: String(t.title || "Трек"), artists: [{ name: String(t.artist || "") }], durationMs: 0, coverUri: t.cover_url || null })).filter(t => t.id);\n  if (!tracks.length) throw new Error("В истории пока недостаточно треков для AI DJ.");\n  await playQueue(tracks, 0, { source: "AURIX AI DJ" });\n  return true;\n};\nwindow.__aurixApplyConnectHandoff = async function (payload) {
   const source = Array.isArray(payload?.queue) ? payload.queue : [];
   const tracks = source.map(t => ({ id: String(t.id || ""), title: String(t.title || "Трек"), artists: [{ name: String(t.artist || "") }], durationMs: 0, coverUri: null })).filter(t => t.id);
   if (!tracks.length && payload?.track_id) tracks.push({ id: String(payload.track_id), title: "Продолжение воспроизведения", artists: [], durationMs: 0, coverUri: null });
