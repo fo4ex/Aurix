@@ -164,6 +164,9 @@ css += r"""
 .aurix-theme-options button[data-aurix-theme="emerald"] i{--swatch:#65e6b5}
 .aurix-theme-options button.active{border-color:var(--aurix-premium-accent);background:var(--aurix-premium-glow);transform:translateY(-2px)}
 .aurix-theme-picker>small{display:block;margin-top:9px;color:#cfc5e3;font-size:10px}
+body{background-color:var(--aurix-premium-bg,#171326);transition:background-color .45s ease}
+.dock-btn.active{color:var(--aurix-premium-accent,#b88aff);filter:drop-shadow(0 0 8px var(--aurix-premium-glow,rgba(184,138,255,.24)))}
+.aurix-premium-grid button:focus-visible,.aurix-premium-shortcuts button:focus-visible{outline:2px solid var(--aurix-premium-accent,#b88aff);outline-offset:3px}
 .aurix-premium-grid button{transition:transform .22s ease,border-color .3s ease,box-shadow .3s ease}
 .aurix-premium-grid button:active{transform:scale(.965)}
 @media(prefers-reduced-motion:reduce){.aurix-theme-picker,.aurix-theme-options button,.aurix-premium-grid button{transition:none!important}}
