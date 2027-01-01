@@ -82,14 +82,20 @@ tag = '<script src="/aurix-social-ui.js"></script>'
 if tag not in html:
     html = html.replace("</body>", tag + "\n</body>", 1)
 index.write_text(html, encoding="utf-8")
-handoff_bridge = r"""
+handoff_bridge = r'''
 window.__aurixGetConnectState = function () {
   const queue = (state.queue || []).slice(Math.max(0, state.queueIndex), Math.max(0, state.queueIndex) + 100).map(t => ({
     id: String(t.id || ""), title: String(t.title || ""), artist: Array.isArray(t.artists) ? t.artists.map(a => a?.name).filter(Boolean).join(", ") : String(t.artist || "")
   })).filter(t => t.id && t.title);
   return { track_id: String(state.currentTrack?.id || ""), position_ms: Math.max(0, Math.floor(state.positionMs || 0)), is_playing: state.isPlaying === true, queue };
 };
-window.__aurixPlayRecommendationQueue = async function (items) {\n  const tracks = (Array.isArray(items) ? items : []).map(t => ({ id: String(t.track_id || t.id || ""), title: String(t.title || "Трек"), artists: [{ name: String(t.artist || "") }], durationMs: 0, coverUri: t.cover_url || null })).filter(t => t.id);\n  if (!tracks.length) throw new Error("В истории пока недостаточно треков для AI DJ.");\n  await playQueue(tracks, 0, { source: "AURIX AI DJ" });\n  return true;\n};\nwindow.__aurixApplyConnectHandoff = async function (payload) {
+window.__aurixPlayRecommendationQueue = async function (items) {
+  const tracks = (Array.isArray(items) ? items : []).map(t => ({ id: String(t.track_id || t.id || ""), title: String(t.title || "Трек"), artists: [{ name: String(t.artist || "") }], durationMs: 0, coverUri: t.cover_url || null })).filter(t => t.id);
+  if (!tracks.length) throw new Error("В истории пока недостаточно треков для AI DJ.");
+  await playQueue(tracks, 0, { source: "AURIX AI DJ" });
+  return true;
+};
+window.__aurixApplyConnectHandoff = async function (payload) {
   const source = Array.isArray(payload?.queue) ? payload.queue : [];
   const tracks = source.map(t => ({ id: String(t.id || ""), title: String(t.title || "Трек"), artists: [{ name: String(t.artist || "") }], durationMs: 0, coverUri: null })).filter(t => t.id);
   if (!tracks.length && payload?.track_id) tracks.push({ id: String(payload.track_id), title: "Продолжение воспроизведения", artists: [], durationMs: 0, coverUri: null });
@@ -100,7 +106,7 @@ window.__aurixPlayRecommendationQueue = async function (items) {\n  const tracks
   if (payload.is_playing !== true) setTimeout(() => { if (state.isPlaying) togglePlayPause(); }, 1100);
   return true;
 };
-"""
+'''
 if "window.__aurixApplyConnectHandoff" not in js:
     if "  bindEvents();" not in js: raise SystemExit("AURIX app init marker missing")
     js = js.replace("  bindEvents();", handoff_bridge + "\n  bindEvents();", 1)
