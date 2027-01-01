@@ -153,7 +153,7 @@ shader.write_text(sh, encoding="utf-8")
 # Image loading: every broken image receives a single branded fallback; no retry loop.
 app = ui / "app.js"
 js = app.read_text(encoding="utf-8")
-    js = js.replace('const TAB_ORDER = ["home", "search", "collection"];', 'const TAB_ORDER = ["home", "search", "collection", "premium"];')
+js = js.replace('const TAB_ORDER = ["home", "search", "collection"];', 'const TAB_ORDER = ["home", "search", "collection", "premium"];')
 old = '''    if (!img.src.includes("/cover-image/") && img.dataset.aurixDirectTried !== "1") return;
     if (img.dataset.aurixFallback) return;
     img.dataset.aurixFallback = "1";
