@@ -15,17 +15,17 @@ social_js = "(() => {\n \"use strict\";\n const $=id=>document.getElementById(id
 if 'id="view-social"' not in html:
     if "</main>" not in html:
         raise SystemExit("Social view insertion point missing")
-    html = html.replace("</main>", social_html + "\\n</main>", 1)
+    html = html.replace("</main>", social_html + "\n</main>", 1)
 
 if 'data-tab="social"' not in html:
-    social_button = '            <button class="dock-btn" data-tab="social"><span>👥</span><span>Сообщество</span></button>\\n'
+    social_button = '            <button class="dock-btn" data-tab="social"><span>👥</span><span>Сообщество</span></button>\n'
     premium_pos = html.find('data-tab="premium"')
     if premium_pos >= 0:
         button_start = html.rfind('<button', 0, premium_pos)
         button_end = html.find('</button>', premium_pos)
         if button_start >= 0 and button_end >= 0:
             insert_at = button_end + len('</button>')
-            html = html[:insert_at] + '\\n' + social_button + html[insert_at:]
+            html = html[:insert_at] + '\n' + social_button + html[insert_at:]
         else:
             raise SystemExit("Premium dock button is malformed")
     else:
@@ -42,19 +42,19 @@ elif new_tab not in js:
     raise SystemExit("TAB_ORDER marker missing")
 
 css = css.replace("grid-template-columns:repeat(4,minmax(0,1fr))", "grid-template-columns:repeat(5,minmax(0,1fr))")
-css += "\\n" + social_css
+css += "\n" + social_css
 (root / "aurix-social-ui.js").write_text(social_js, encoding="utf-8")
 
 tag = '<script src="/aurix-social-ui.js"></script>'
 if tag not in html:
-    html = html.replace("</body>", tag + "\\n</body>", 1)
+    html = html.replace("</body>", tag + "\n</body>", 1)
 index.write_text(html, encoding="utf-8")
 
 handoff_bridge = "window.__aurixGetConnectState = function () {\n  const queue = (state.queue || []).slice(Math.max(0, state.queueIndex), Math.max(0, state.queueIndex) + 100).map(t => ({\n    id: String(t.id || \"\"), title: String(t.title || \"\"), artist: Array.isArray(t.artists) ? t.artists.map(a => a?.name).filter(Boolean).join(\", \") : String(t.artist || \"\")\n  })).filter(t => t.id && t.title);\n  return { track_id: String(state.currentTrack?.id || \"\"), position_ms: Math.max(0, Math.floor(state.positionMs || 0)), is_playing: state.isPlaying === true, queue };\n};\nwindow.__aurixPlayRecommendationQueue = async function (items) {\n  const tracks = (Array.isArray(items) ? items : []).map(t => ({ id: String(t.track_id || t.id || \"\"), title: String(t.title || \"Трек\"), artists: [{ name: String(t.artist || \"\") }], durationMs: 0, coverUri: t.cover_url || null })).filter(t => t.id);\n  if (!tracks.length) throw new Error(\"В истории пока недостаточно треков для AI DJ.\");\n  await playQueue(tracks, 0, { source: \"AURIX AI DJ\" });\n  return true;\n};\nwindow.__aurixApplyConnectHandoff = async function (payload) {\n  const source = Array.isArray(payload?.queue) ? payload.queue : [];\n  const tracks = source.map(t => ({ id: String(t.id || \"\"), title: String(t.title || \"Трек\"), artists: [{ name: String(t.artist || \"\") }], durationMs: 0, coverUri: null })).filter(t => t.id);\n  if (!tracks.length && payload?.track_id) tracks.push({ id: String(payload.track_id), title: \"Продолжение воспроизведения\", artists: [], durationMs: 0, coverUri: null });\n  if (!tracks.length) throw new Error(\"Передача не содержит треков.\");\n  await playQueue(tracks, 0, { source: \"AURIX Connect\" });\n  const pos = Math.max(0, Number(payload.position_ms || 0));\n  if (pos > 0) setTimeout(() => seekToMs(pos), 850);\n  if (payload.is_playing !== true) setTimeout(() => { if (state.isPlaying) togglePlayPause(); }, 1100);\n  return true;\n};"
 if "window.__aurixApplyConnectHandoff" not in js:
     if "  bindEvents();" not in js:
         raise SystemExit("AURIX app init marker missing")
-    js = js.replace("  bindEvents();", handoff_bridge + "\\n  bindEvents();", 1)
+    js = js.replace("  bindEvents();", handoff_bridge + "\n  bindEvents();", 1)
 app.write_text(js, encoding="utf-8")
 styles.write_text(css, encoding="utf-8")
 
