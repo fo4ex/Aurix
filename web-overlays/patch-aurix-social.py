@@ -112,7 +112,7 @@ subjs = subjs.replace('let currentPeriodEnd = null;', 'let currentPeriodEnd = nu
 subjs = subjs.replace('  window.aurixCanDownloadOffline = () => {', '  window.aurixHasPremium = () => currentPlan === "premium" || currentPlan === "lifetime";\n\n  window.aurixCanDownloadOffline = () => {')
 subjs = subjs.replace('$("aurix-lifetime-status").textContent = lifetime ? "Активен навсегда" : "1999 Telegram Stars";', '$("aurix-lifetime-status").textContent = lifetime ? "Активен навсегда" : "Первые 10 — 999 ⭐, затем 1500 ⭐";')
 subjs = subjs.replace('lifetimeButton.textContent = lifetime ? "Lifetime активен" : "Купить за 1999 ⭐";', 'lifetimeButton.textContent = lifetime ? "Lifetime активен" : "Купить за " + lifetimePrice + " ⭐";')
-subjs = subjs.replace('Lifetime — 1999 ⭐ навсегда.', 'Lifetime — первые 10 покупок 999 ⭐, затем 1500 ⭐.')
+subjs = subjs.replace('Lifetime — 1999 ⭐.', 'Lifetime — первые 10 покупок 999 ⭐, затем 1500 ⭐.')
 subjs = subjs.replace('  setPlan("free", false, null);', '''  setPlan("free", false, null);
   async function refreshLifetimePrice() {
     try {
