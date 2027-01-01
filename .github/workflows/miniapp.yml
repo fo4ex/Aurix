@@ -127,6 +127,7 @@ jobs:
           cp -a public/. /tmp/aurix-miniapp-full/
           rm -rf public/miniapp
           mv /tmp/aurix-miniapp-full public/miniapp
+          rm -rf public/miniapp/miniapp
 
           cat > public/miniapp/aurix-miniapp-api-bridge.js <<'JS'
           (() => {
@@ -164,13 +165,16 @@ jobs:
           if tg not in html:
               html = html.replace("</head>", tg + "\\n</head>", 1)
           # The Yandex OAuth helper and API bridge must run before app.js.
-          oauth = '<script src="./aurix-yandex-oauth.js"></script>'
-          bridge = '<script src="./aurix-miniapp-api-bridge.js"></script>'
-          app = '<script src="./app.js"></script>'
-          if app not in html:
+          import re
+          script_app = re.search(r'<script src="./app\\.js(?:\\?[^"]*)?"></script>', html)
+          if not script_app:
               raise SystemExit("Mini App full UI is missing app.js")
-          if oauth not in html:
-              html = html.replace(app, oauth + "\\n  " + bridge + "\\n  " + app, 1)
+          if "aurix-yandex-oauth.js" not in html:
+              html = html[:script_app.start()] + '<script src="./aurix-yandex-oauth.js"></script>\\n  ' + html[script_app.start():]
+              script_app = re.search(r'<script src="./app\\.js(?:\\?[^"]*)?"></script>', html)
+          bridge = '<script src="./aurix-miniapp-api-bridge.js"></script>\\n  '
+          if "aurix-miniapp-api-bridge.js" not in html:
+              html = html[:script_app.start()] + bridge + html[script_app.start():]
           html = html.replace('const AUTH_REDIRECT = "aurix://auth/callback";',
               'const AUTH_REDIRECT = window.location.origin + window.location.pathname;') if False else html
           p.write_text(html, encoding="utf-8")
@@ -186,7 +190,7 @@ jobs:
           # Complete the app's existing token validation after OAuth returns.
           callback = '  bindEvents();'
           completion = '''  const oauthToken = localStorage.getItem("aurix_yandex_music_token_v1");
-          if (oauthToken && location.hash.includes("yandex_oauth_")) {
+          if (oauthToken && sessionStorage.getItem("aurix_yandex_oauth_result") === "success") {
             setTimeout(() => window.__onOAuthComplete?.(oauthToken), 0);
           }
           bindEvents();'''
@@ -202,6 +206,8 @@ jobs:
           node --check public/aurix-subscriptions.js
           node --check public/aurix-web-bridge.js
           node --check public/aurix-yandex-oauth.js
+          node --check public/miniapp/aurix-miniapp-api-bridge.js
+          node --check public/miniapp/app.js
           test -s public/styles.css
           test -s public/supabase-config.js
           echo "Published full frontend:"
