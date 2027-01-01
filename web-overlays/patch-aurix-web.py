@@ -214,5 +214,94 @@ replace_once("""    updateNextVibeArtists();
 
   function applyCollectionData""", "regional catalog UI");
 
+
+replace_once("""  window.__onOAuthComplete = async function (token) {
+    if (!token) return;
+    showToast("Подключение музыкального аккаунта…");
+    const res = await api("/api/auth/token", { method: "POST", body: JSON.stringify({ token }) });
+    if (res.ok && res.data?.ok) {
+      haptic("confirm");
+      showToast("Вы вошли в Яндекс Музыку");
+      state.collection.loadedAt = 0;
+      await bootstrap();
+      if (state.tab === "collection") await loadCollection(true);
+    } else {
+      showToast(res.data?.error || "Ошибка авторизации");
+    }
+  };""", """  window.__onOAuthComplete = async function (token) {
+    const accessToken = String(token || "").trim().replace(/^\\s*(OAuth|Bearer)\\s+/i, "");
+    if (!accessToken) return false;
+    // Persist before the network check: a WebView restore must not lose a completed OAuth.
+    localStorage.setItem(MUSIC_TOKEN_KEY, accessToken);
+    showToast("Подключение музыкального аккаунта…");
+    const res = await api("/api/auth/token", { method: "POST", body: JSON.stringify({ token: accessToken }) });
+    if (res.ok && res.data?.ok) {
+      state.account = res.data.account || { authenticated: true, displayName: "Яндекс ID", email: "Аккаунт подключён" };
+      renderAccountUI();
+      localStorage.removeItem("aurix_yandex_oauth_pending_v1");
+      haptic("confirm");
+      showToast("Вы вошли в Яндекс Музыку");
+      state.collection.loadedAt = 0;
+      await bootstrap();
+      if (state.tab === "collection") await loadCollection(true);
+      return true;
+    }
+    const status = Number(res.status || 0);
+    if (status === 403 || status === 451 || status === 0 || status >= 500) {
+      // OAuth itself succeeded. Keep the linked ID visible even when Music API
+      // cannot currently verify the profile; this is not a signed-out state.
+      state.account = {
+        authenticated: true, uid: null, login: null,
+        displayName: "Яндекс ID", email: "Профиль временно недоступен", hasPlus: false
+      };
+      renderAccountUI();
+      localStorage.removeItem("aurix_yandex_oauth_pending_v1");
+      await bootstrap();
+      showToast(status === 451
+        ? "Яндекс ID подключён, но музыкальный сервис вернул 451."
+        : "Яндекс ID подключён. Проверка музыкального профиля временно недоступна.");
+      return true;
+    }
+    localStorage.removeItem(MUSIC_TOKEN_KEY);
+    localStorage.removeItem("aurix_yandex_oauth_pending_v1");
+    state.account = { authenticated: false };
+    renderAccountUI();
+    showToast(res.data?.error || "Яндекс не подтвердил доступ к музыкальному аккаунту.");
+    return false;
+  };""", "persist and distinguish Yandex ID login from Music API availability");
+
+replace_once("""  async function refreshAccountBackground() {
+    const res = await api("/api/account");
+    if (!res.ok || !res.data) return;
+    if (res.data.account) state.account = res.data.account;""", """  async function refreshAccountBackground() {
+    const res = await api("/api/account");
+    if (!res.ok || !res.data) {
+      if (res.status === 401) {
+        localStorage.removeItem(MUSIC_TOKEN_KEY);
+        state.account = { authenticated: false };
+        renderAccountUI();
+      }
+      return;
+    }
+    if (res.data.account?.authenticated) state.account = res.data.account;
+    else if (!localStorage.getItem(MUSIC_TOKEN_KEY)) state.account = res.data.account || { authenticated: false };""", "keep linked ID on provider denial");
+
+replace_once("""    const homePromise = loadHome();
+    const res = await api("/api/bootstrap");
+    if (res.ok && res.data) {
+      state.account = res.data.account || { authenticated: false };""", """    const homePromise = loadHome();
+    const hasSavedYandexToken = !!localStorage.getItem(MUSIC_TOKEN_KEY);
+    if (hasSavedYandexToken && !state.account.authenticated) {
+      state.account = {
+        authenticated: true, uid: null, login: null,
+        displayName: "Яндекс ID", email: "Проверяем музыкальный профиль", hasPlus: false
+      };
+      renderAccountUI();
+    }
+    const res = await api("/api/bootstrap");
+    if (res.ok && res.data) {
+      if (res.data.account?.authenticated) state.account = res.data.account;
+      else if (!localStorage.getItem(MUSIC_TOKEN_KEY)) state.account = res.data.account || { authenticated: false };""", "restore saved Yandex session before bootstrap");
+
 p.write_text(s, encoding="utf-8")
 print("AURIX web API, cover routing, and provider error-state patch applied.")
