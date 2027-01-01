@@ -184,10 +184,14 @@ jobs:
           js = app_js.read_text(encoding="utf-8")
           if "window.aurixStartYandexOAuth" not in js:
               raise SystemExit("Web OAuth entry point is missing from the patched AURIX app.js")
+          if "aurix_yandex_oauth_pending_v1" not in js:
+              raise SystemExit("Persistent Yandex OAuth completion handler is missing")
           # Complete the app's existing token validation after OAuth returns.
           callback = '  bindEvents();'
           completion = '''  const oauthToken = localStorage.getItem("aurix_yandex_music_token_v1");
-          if (oauthToken && sessionStorage.getItem("aurix_yandex_oauth_result") === "success") {
+          const oauthPending = localStorage.getItem("aurix_yandex_oauth_pending_v1") === "1" ||
+            sessionStorage.getItem("aurix_yandex_oauth_result") === "success";
+          if (oauthToken && oauthPending) {
             setTimeout(() => window.__onOAuthComplete?.(oauthToken), 0);
           }
           bindEvents();'''
