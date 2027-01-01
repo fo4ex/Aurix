@@ -10,25 +10,38 @@
 :root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#101018;color:#f5f5fa}
 *{box-sizing:border-box}body{margin:0;padding:calc(env(safe-area-inset-top) + 20px) 16px calc(env(safe-area-inset-bottom) + 24px);background:radial-gradient(ellipse at 85% 0,#38245e 0,transparent 42%),#101018}
 .brand{font-size:13px;letter-spacing:.28em;color:#bca4ff}.card{background:#1b1a26;border:1px solid #343143;border-radius:20px;padding:18px;margin:16px 0}
-h1{font-size:28px;margin:12px 0 6px}.muted{color:#a6a4b5;font-size:14px;line-height:1.5}
+h1{font-size:28px;margin:12px 0 6px}h2{font-size:18px;margin:0 0 12px}.muted{color:#a6a4b5;font-size:14px;line-height:1.5}
 input{width:100%;padding:14px;border-radius:12px;border:1px solid #454057;background:#11101a;color:white;font:inherit;margin:12px 0}
 button{border:0;border-radius:13px;padding:14px 16px;font:inherit;font-weight:700;cursor:pointer}
 .primary{width:100%;background:#a98aff;color:#171222}.secondary{background:#2a2738;color:#eee;width:100%;margin-top:9px}
-.frame{width:100%;height:420px;border:0;border-radius:14px;background:#0c0b12}.status{min-height:40px;color:#c8b6ff;font-size:13px;line-height:1.5;margin-top:12px}
-a{color:#c8b6ff;overflow-wrap:anywhere}.hidden{display:none}
+.frame{width:100%;height:420px;border:0;border-radius:14px;background:#0c0b12}.status{min-height:28px;color:#c8b6ff;font-size:13px;line-height:1.5;margin-top:12px}
+a{color:#c8b6ff;overflow-wrap:anywhere}.hidden{display:none!important}.track{display:flex;gap:12px;align-items:center;padding:11px 0;border-bottom:1px solid #343143}.track:last-child{border-bottom:0}.cover{width:54px;height:54px;border-radius:10px;object-fit:cover;background:#302b40}.meta{min-width:0;flex:1}.meta b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.meta small{display:block;color:#a6a4b5;margin-top:4px}.play{padding:10px 13px;background:#302b40;color:#fff}
 </style>
+<script>
+window.AURIX_SUPABASE_URL="https://jozhrylhbjcvltjtvipv.supabase.co";
+window.AURIX_SUPABASE_ANON_KEY="sb_publishable_pnMFbM5UoXmMdZaeZlCvOg_G_nMiQUr";
+</script>
+<script src="../aurix-yandex-oauth.js"></script>
 </head>
 <body>
 <div class="brand">A U R I X</div>
 <h1>Яндекс Музыка</h1>
-<p class="muted">Официальный встроенный плеер Яндекс Музыки. Вставь ссылку на трек, альбом или плейлист.</p>
+<p class="muted">Войди через Яндекс ID, чтобы открыть свой каталог и слушать музыку в официальном плеере Яндекса.</p>
 <section class="card">
-<label for="music-url">Ссылка на Яндекс Музыку</label>
-<input id="music-url" type="url" inputmode="url" placeholder="https://music.yandex.ru/album/…/track/…">
-<button class="primary" id="load">Открыть в AURIX</button>
-<div class="status" id="status">Плеер загружается только с официального домена Яндекса.</div>
+<h2 id="account-title">Подключение Яндекс ID</h2>
+<button class="primary" id="login">Войти через Яндекс ID</button>
+<button class="secondary hidden" id="logout">Отключить аккаунт</button>
+<div class="status" id="auth-status">Проверяем подключение авторизации…</div>
+</section>
+<section class="card">
+<h2>Поиск музыки</h2>
+<input id="query" type="search" placeholder="Название трека или исполнитель">
+<button class="primary" id="search">Найти в Яндекс Музыке</button>
+<div class="status" id="search-status">Для поиска сначала подключи Яндекс ID.</div>
+<div id="results"></div>
 </section>
 <section class="card hidden" id="player-card">
+<h2 id="playing-title">Сейчас играет</h2>
 <iframe class="frame" id="player" title="Официальный плеер Яндекс Музыки" allow="autoplay; encrypted-media; clipboard-write" referrerpolicy="strict-origin-when-cross-origin"></iframe>
 <button class="secondary" id="open-yandex">Открыть в Яндекс Музыке</button>
 </section>
@@ -36,28 +49,73 @@ a{color:#c8b6ff;overflow-wrap:anywhere}.hidden{display:none}
 (()=>{
  const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();
  const $=id=>document.getElementById(id);
- let original='';
- function parse(raw){
-  let u;try{u=new URL(raw.trim())}catch{return null}
-  if(!['music.yandex.ru','music.yandex.com','music.yandex.kz','music.yandex.by'].includes(u.hostname))return null;
-  const p=u.pathname;
-  let hash='';
-  let m=p.match(/\/album\/(\d+)\/track\/(\d+)/);
-  if(m)hash='#track/'+m[2]+'/'+m[1];
-  else if((m=p.match(/\/track\/(\d+)/)))hash='#track/'+m[1];
-  else if((m=p.match(/\/album\/(\d+)/)))hash='#album/'+m[1];
-  else if((m=p.match(/\/users\/([^/]+)\/playlists\/([^/?#]+)/)))hash='#playlist/'+encodeURIComponent(m[1])+'/'+encodeURIComponent(m[2]);
-  else return null;
-  return {embed:'https://music.yandex.ru/iframe/'+hash,open:u.href};
+ const API=window.AURIX_SUPABASE_URL+"/functions/v1/aurix-music-api";
+ const KEY="aurix_yandex_music_token_v1";
+ let activeUrl="";
+ async function request(path,options={}){
+  const headers={apikey:window.AURIX_SUPABASE_ANON_KEY,"content-type":"application/json",...(options.headers||{})};
+  const token=localStorage.getItem(KEY)||"";if(token)headers["x-yandex-token"]=token;
+  const response=await fetch(API+"?path="+encodeURIComponent(path),{...options,headers});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Object.assign(new Error(data.error||"Ошибка Яндекс Музыки"),{status:response.status,data});
+  return data;
  }
- function load(raw){
-  const v=parse(raw);if(!v){$('status').textContent='Не удалось распознать ссылку. Поддерживаются трек, альбом и плейлист с music.yandex.ru.';return}
-  original=v.open;$('player').src=v.embed;$('player-card').classList.remove('hidden');
-  $('status').textContent='Официальный плеер Яндекса открыт. Если Яндекс ограничивает воспроизведение в регионе или аккаунте, AURIX не может снять это ограничение.';
+ function setAuth(ready,label){
+  $("login").classList.toggle("hidden",ready);$("logout").classList.toggle("hidden",!ready);
+  $("account-title").textContent=ready?label:"Подключение Яндекс ID";
  }
- $('load').addEventListener('click',()=>load($('music-url').value));
- $('open-yandex').addEventListener('click',()=>{if(original)tg?.openLink?tg.openLink(original):window.open(original,'_blank','noopener')});
- const q=new URLSearchParams(location.search).get('url');if(q){$('music-url').value=q;load(q)}
+ async function checkAuth(){
+  const token=localStorage.getItem(KEY)||"";
+  if(!token){setAuth(false);$("auth-status").textContent="Нажми «Войти через Яндекс ID» и подтверди доступ на сайте Яндекса.";return false;}
+  try{
+   const data=await request("/api/auth/token",{method:"POST",body:JSON.stringify({token})});
+   const a=data.account||{};setAuth(true,"Подключён: "+(a.displayName||a.login||"Яндекс ID"));
+   $("auth-status").textContent="Аккаунт подтверждён"+(a.hasPlus?" · Яндекс Плюс активен":"")+".";
+   $("search-status").textContent="Поиск доступен через твой аккаунт Яндекс Музыки.";
+   return true;
+  }catch(e){localStorage.removeItem(KEY);setAuth(false);$("auth-status").textContent="Сессия Яндекса недействительна: "+e.message;return false;}
+ }
+ function play(track){
+  const album=track.albums?.[0]?.id;
+  if(!track.id||!album){$("search-status").textContent="У этого результата нет данных для официального плеера.";return;}
+  activeUrl="https://music.yandex.ru/album/"+encodeURIComponent(album)+"/track/"+encodeURIComponent(track.id);
+  $("player").src="https://music.yandex.ru/iframe/#track/"+encodeURIComponent(track.id)+"/"+encodeURIComponent(album);
+  $("playing-title").textContent=(track.title||"Трек")+" — "+(track.artists||[]).map(a=>a.name).join(", ");
+  $("player-card").classList.remove("hidden");
+  $("player-card").scrollIntoView({behavior:"smooth",block:"start"});
+ }
+ function render(items){
+  const root=$("results");root.replaceChildren();
+  if(!items.length){root.textContent="Ничего не найдено.";return;}
+  items.forEach(track=>{
+   const row=document.createElement("div");row.className="track";
+   if(track.coverUri){const img=document.createElement("img");img.className="cover";img.loading="lazy";img.src=track.coverUri.replace(/%%/g,"200x200");img.alt="";row.append(img);}
+   const meta=document.createElement("div");meta.className="meta";
+   const title=document.createElement("b");title.textContent=track.title||"Без названия";
+   const artist=document.createElement("small");artist.textContent=(track.artists||[]).map(a=>a.name).join(", ");
+   meta.append(title,artist);
+   const button=document.createElement("button");button.className="play";button.textContent="Слушать";button.addEventListener("click",()=>play(track));
+   row.append(meta,button);root.append(row);
+  });
+ }
+ $("login").addEventListener("click",async()=>{
+  try{$("auth-status").textContent="Переходим к безопасному входу Яндекс ID…";await window.aurixStartYandexOAuth("https://fo4ex.github.io/Aurix/miniapp/");}
+  catch(e){$("auth-status").textContent=e.message||"Не удалось начать вход.";}
+ });
+ $("logout").addEventListener("click",()=>{localStorage.removeItem(KEY);setAuth(false);$("auth-status").textContent="Аккаунт отключён на этом устройстве.";});
+ async function search(){
+  const q=$("query").value.trim();if(!q)return;
+  if(!localStorage.getItem(KEY)){ $("search-status").textContent="Сначала войди через Яндекс ID.";return;}
+  $("search-status").textContent="Ищем в Яндекс Музыке…";$("results").replaceChildren();
+  try{const data=await request("/api/search?q="+encodeURIComponent(q));render(data.tracks||[]);$("search-status").textContent="Найдено треков: "+(data.tracks||[]).length+" · источник: Яндекс Музыка";}
+  catch(e){$("search-status").textContent="Яндекс не ответил: "+e.message+(e.status===451?" (HTTP 451)":"");}
+ }
+ $("search").addEventListener("click",search);
+ $("query").addEventListener("keydown",e=>{if(e.key==="Enter")search();});
+ $("open-yandex").addEventListener("click",()=>{if(activeUrl)tg?.openLink?tg.openLink(activeUrl):window.open(activeUrl,"_blank","noopener");});
+ checkAuth();
+ const result=sessionStorage.getItem("aurix_yandex_oauth_result");
+ if(result){sessionStorage.removeItem("aurix_yandex_oauth_result");$("auth-status").textContent=result==="success"?"Вход через Яндекс ID завершён. Проверяем аккаунт…":result;}
 })();
 </script>
 </body>
