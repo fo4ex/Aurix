@@ -64,7 +64,7 @@ social_js = r"""(() => {
 if 'id="view-social"' not in html:
     if "</main>" not in html: raise SystemExit("Social view insertion point missing")
     html = html.replace("</main>", social_html + "\n</main>", 1)
-dock = '          </div>\n        </nav>'
+dock = '        </nav>\n        <div id="dock-drag-lens"'
 button = '''            <button class="dock-btn" data-tab="social"><span>👥</span><span>Сообщество</span></button>
 '''
 if 'data-tab="social"' not in html:
