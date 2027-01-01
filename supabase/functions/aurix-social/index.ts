@@ -187,6 +187,10 @@ Deno.serve(async(req)=>{
    return reply({synced:true});
   }
   if(action==="wrapped"||action==="dj"||action==="blend"){
+   const subs=await rest("aurix_subscriptions?user_id=eq."+userId+"&select=plan,status,current_period_end&limit=1");
+   const sub=subs[0],active=sub?.status==="active"&&(!sub.current_period_end||Date.parse(sub.current_period_end)>Date.now());
+   const premium=active&&["premium","lifetime"].includes(String(sub.plan));
+   if(!premium&&user.app_metadata?.role!=="owner")return reply({error:"Эта функция доступна с AURIX Premium или Lifetime."},403);
    const history=await rest("aurix_listening_history?user_id=eq."+userId+"&select=track_id,title,artist,cover_url,listened_at,listened_ms&order=listened_at.desc&limit=500");
    const artists=new Map<string,any>(),tracks=new Map<string,any>();
    for(const h of history){const name=String(h.artist||"Неизвестный исполнитель"),a=artists.get(name)||{artist:name,plays:0,ms:0};a.plays++;a.ms+=Number(h.listened_ms||0);artists.set(name,a);const id=String(h.track_id),t=tracks.get(id)||{track_id:id,title:String(h.title||"Без названия"),artist:name,cover_url:h.cover_url,plays:0,ms:0};t.plays++;t.ms+=Number(h.listened_ms||0);tracks.set(id,t);}
