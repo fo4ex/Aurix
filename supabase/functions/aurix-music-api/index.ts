@@ -198,10 +198,9 @@ async function yandexOAuthCallback(route:URL){
 
 
 async function fallbackHomeCatalog(){
- const chartTracks=(await audiusCatalog(["Uzbek pop","Central Asian music","pop hits","electronic music"],12,36)).map((t:any,i:number)=>({...t,chartPosition:i+1}));
  return{
-  chartTitle:"Подборка AURIX из Audius",
-  chartTracks,
+  chartTitle:"Чарт Яндекс Музыки",
+  chartTracks:[],
   newReleases:[],
   personalPlaylists:[],
   vibeTracks:[],
@@ -209,11 +208,12 @@ async function fallbackHomeCatalog(){
   vibeBatchId:null,
   vibePromoBan:false,
   partial:true,
-  fallback:true,
-  sources:chartTracks.length?["audius"]:[],
-  providerNotice:"Каталог Яндекс Музыки временно недоступен. Показаны доступные треки Audius."
+  fallback:false,
+  sources:[],
+  providerNotice:"Каталог Яндекс Музыки временно недоступен. Резервные музыкальные каталоги отключены."
  };
 }
+
 
 async function run(path,u,token,body,method="GET"){
  if(path==="/api/health")return{ok:true,service:"aurix-music-api"};
@@ -267,72 +267,67 @@ async function run(path,u,token,body,method="GET"){
  }
  if(path==="/api/regional"){
   const sections=await Promise.all(REGIONAL_SEEDS.map(async region=>{
-   const batches=await Promise.all(region.queries.slice(0,3).map(q=>audiusSearch(q,12).catch(error=>{console.warn("[AURIX_AUDIUS_REGIONAL_FAILURE]",JSON.stringify({region:region.id,message:String(error?.message||error)}));return[];})));
-   const tracks=uniqueTracks(audiusPlayable(batches.flat())).slice(0,24);
+   const batches=await Promise.all(region.queries.slice(0,3).map(async q=>{
+    try{
+     const y=await ym("/search?type=all&text="+encodeURIComponent(q)+"&page=0",token);
+     return (y?.tracks?.results||[]).map(track).filter((x:any)=>x&&x.available).map((x:any)=>({...x,source:"yandex",provider:"yandex",streamable:true}));
+    }catch(error){
+     console.warn("[AURIX_YANDEX_REGIONAL_FAILURE]",JSON.stringify({region:region.id,status:error?.providerStatus||error?.status||"failed"}));
+     return [];
+    }
+   }));
+   const tracks=uniqueTracks(batches.flat()).slice(0,24);
    return{id:region.id,name:region.name,tracks};
   }));
   const hasTracks=sections.some(section=>section.tracks.length>0);
-  return{sections,sources:hasTracks?["audius"]:[],focus:["US","CIS","Central Asia"],fallback:true,notice:hasTracks?"Региональные подборки загружены из Audius.":"Audius пока не вернул доступные треки."};
+  return{sections,sources:hasTracks?["yandex"]:[],focus:["US","CIS","Central Asia"],fallback:false,notice:hasTracks?"Региональные подборки Яндекс Музыки.":"Региональные подборки Яндекс Музыки пока недоступны."};
  }
  if(path==="/api/search"){
-  const q=u.searchParams.get("q")||"",page=Math.max(0,Number(u.searchParams.get("page")||0)),pageSize=20;
-  if(!q.trim())return{query:"",page,hasMore:false,tracks:[],albums:[],artists:[],playlists:[],sources:[]};
-  let y:any=null,yandexStatus=0;
+  const q=u.searchParams.get("q")||"",page=Math.max(0,Number(u.searchParams.get("page")||0));
+  if(!q.trim())return{query:"",page,hasMore:false,tracks:[],albums:[],artists:[],playlists:[],sources:[],source:"yandex",fallback:false};
+  let y:any;
   try{y=await ym("/search?type=all&text="+encodeURIComponent(q)+"&page="+page,token);}
-  catch(error){yandexStatus=Number(error?.providerStatus||error?.status||0);console.warn("[AURIX_YANDEX_SEARCH_FALLBACK]",JSON.stringify({status:yandexStatus||"failed"}));}
-  const yTracks=(y?.tracks?.results||[]).map(track).filter((x:any)=>x&&x.available).map((x:any)=>({...x,source:"yandex",provider:"yandex",streamable:true}));
-  if(yTracks.length){
-   const albums=(y?.albums?.results||[]).map(album).filter(Boolean);
-   const artists=(y?.artists?.results||[]).map(artist).filter(Boolean);
-   const playlists=(y?.playlists?.results||[]).map((p:any)=>({id:id(p.uid??p.kind),title:p.title||"Плейлист",coverUri:p.cover?.uri??p.ogImage??null,trackCount:p.trackCount??null,ownerName:p.owner?.name??null})).filter((p:any)=>p.id);
-   return{query:q,page,hasMore:yTracks.length>=15,tracks:yTracks,albums,artists,playlists,sources:["yandex"],partial:false,fallback:false,source:"yandex"};
+  catch(error){
+   const status=Number(error?.providerStatus||error?.status||0);
+   console.warn("[AURIX_YANDEX_SEARCH_FAILURE]",JSON.stringify({status:status||"failed"}));
+   return{query:q,page,hasMore:false,tracks:[],albums:[],artists:[],playlists:[],sources:[],source:"yandex",fallback:false,partial:true,providerNotice:status===451?"Яндекс Музыка ограничила доступ к каталогу в этом регионе.":"Яндекс Музыка временно недоступна. Попробуйте позже."};
   }
-  let audius:any[]=[];
-  try{audius=await audiusSearch(q,pageSize,page*pageSize);}
-  catch(error){console.error("[AURIX_AUDIUS_SEARCH_FAILURE]",JSON.stringify({status:error?.providerStatus||error?.status||"failed",message:String(error?.message||error)}));}
-  return{query:q,page,hasMore:audius.length>=pageSize,tracks:audius,albums:[],artists:[],playlists:[],sources:audius.length?["audius"]:[],partial:true,fallback:true,source:"audius",providerNotice:audius.length?(yandexStatus?"Яндекс Музыка вернула отказ "+yandexStatus+". Результаты загружены из Audius.":"Показаны доступные треки Audius."):"Сейчас Audius не вернул доступные треки. Попробуйте другой запрос немного позже."};
+  const yTracks=(y?.tracks?.results||[]).map(track).filter((x:any)=>x&&x.available).map((x:any)=>({...x,source:"yandex",provider:"yandex",streamable:true}));
+  const albums=(y?.albums?.results||[]).map(album).filter(Boolean);
+  const artists=(y?.artists?.results||[]).map(artist).filter(Boolean);
+  const playlists=(y?.playlists?.results||[]).map((p:any)=>({id:id(p.uid??p.kind),title:p.title||"Плейлист",coverUri:p.cover?.uri??p.ogImage??null,trackCount:p.trackCount??null,ownerName:p.owner?.name??null})).filter((p:any)=>p.id);
+  return{query:q,page,hasMore:yTracks.length>=15,tracks:yTracks,albums,artists,playlists,sources:["yandex"],partial:false,fallback:false,source:"yandex",providerNotice:yTracks.length?null:"В Яндекс Музыке ничего не найдено по этому запросу."};
  }
-
  if(path==="/api/search/suggest"){
   const q=u.searchParams.get("q")||"";
-  if(q.trim().length<2)return{suggestions:[]};
+  if(q.trim().length<2)return{suggestions:[],fallback:false,sources:["yandex"]};
   try{
    const v=await ym("/search/suggest?part="+encodeURIComponent(q),token);
-   const suggestions=(v.suggestions||[]).filter((x:any)=>typeof x==="string").slice(0,8);
-   if(suggestions.length)return{suggestions,fallback:false,sources:["yandex"]};
-  }catch(error){console.warn("[AURIX_SUGGEST_FALLBACK]",JSON.stringify({status:error?.providerStatus||error?.status||"failed"}));}
-  try{
-   const tracks=await audiusSearch(q,8);
-   const suggestions=tracks.map((t:any)=>[t.title,t.artists?.[0]?.name].filter(Boolean).join(" — ")).slice(0,8);
-   return{suggestions,fallback:true,sources:suggestions.length?["audius"]:[],providerNotice:"Подсказки загружены из Audius."};
+   return{suggestions:(v.suggestions||[]).filter((x:any)=>typeof x==="string").slice(0,8),fallback:false,sources:["yandex"]};
   }catch(error){
-   console.error("[AURIX_AUDIUS_SUGGEST_FAILURE]",String(error?.message||error));
-   return{suggestions:[],fallback:true,sources:[],providerNotice:"Audius временно не вернул подсказки."};
+   console.warn("[AURIX_YANDEX_SUGGEST_FAILURE]",JSON.stringify({status:error?.providerStatus||error?.status||"failed"}));
+   return{suggestions:[],fallback:false,sources:[],providerNotice:"Подсказки Яндекс Музыки временно недоступны."};
   }
  }
-
  if(path.startsWith("/api/stream-meta/")){
   const tid=decodeURIComponent(path.slice("/api/stream-meta/".length));
-  if(tid.startsWith("jamendo:")&&Deno.env.get("AURIX_ENABLE_LEGACY_PROVIDERS")!=="true")throw Object.assign(new Error("Резервные музыкальные источники сохранены, но пока отключены."),{status:403});
+  if(tid.startsWith("jamendo:"))throw Object.assign(new Error("Резервные музыкальные источники сохранены, но отключены. Используйте Яндекс Музыку."),{status:403});
   if(tid.startsWith("jamendo:")){
    if(Deno.env.get("JAMENDO_STREAMING_APPROVED")!=="true")throw Object.assign(new Error("Воспроизведение Jamendo ожидает подтверждения условий лицензирования для AURIX."),{status:403});
    const rows=await jamendoRequest("/tracks/?id="+encodeURIComponent(tid.slice(8))+"&limit=1&imagesize=500&audioformat=mp32&include=licenses");
    const item=rows[0];if(!item?.audio)throw Object.assign(new Error("Трек Jamendo недоступен для воспроизведения."),{status:404});
    return{streamUrl:item.audio,isPreview:false,codec:"mp3",offline:false,provider:"jamendo",licenseUrl:item.license_ccurl||null,sourceUrl:item.shareurl||item.shorturl||null};
   }
-  if(tid.startsWith("audius:")){const aid=encodeURIComponent(tid.slice(7));return{streamUrl:AUDIUS_API+"/tracks/"+aid+"/stream?app_name=AURIX",isPreview:false,codec:"mp3",offline:false,provider:"audius",downloadable:false};}
+  if(tid.startsWith("audius:"))throw Object.assign(new Error("Audius сохранён как резервный код, но воспроизведение сейчас отключено. Используйте Яндекс Музыку."),{status:403});
   throw Object.assign(new Error("Полный поток для этого источника не подключён."),{status:501});
  }
  if(path.startsWith("/api/download-meta/")){
   const tid=decodeURIComponent(path.slice("/api/download-meta/".length));
-  if(tid.startsWith("jamendo:")&&Deno.env.get("AURIX_ENABLE_LEGACY_PROVIDERS")!=="true")throw Object.assign(new Error("Резервные музыкальные источники сохранены, но пока отключены."),{status:403});
-  if(tid.startsWith("jamendo:"))throw Object.assign(new Error("Офлайн-загрузка Jamendo отключена условиями API для приложений."),{status:403});
-  if(!tid.startsWith("audius:"))throw Object.assign(new Error("Скачивание для этого источника не подключено."),{status:501});
-  const aid=encodeURIComponent(tid.slice(7));const rows=await audiusRequest("/tracks/"+aid);const item=Array.isArray(rows)?rows[0]:rows;
-  if(!(item?.is_downloadable??item?.downloadable??item?.has_downloads))throw Object.assign(new Error("Автор не разрешил скачивание этого трека."),{status:403});
-  return{downloadUrl:AUDIUS_API+"/tracks/"+aid+"/download?app_name=AURIX",downloadable:true,provider:"audius"};
+  if(tid.startsWith("jamendo:")||tid.startsWith("audius:"))throw Object.assign(new Error("Резервные музыкальные источники отключены."),{status:403});
+  throw Object.assign(new Error("Офлайн-доступ разрешён только для зарегистрированных лицензированных файлов AURIX. Полные треки Яндекс Музыки нельзя скачивать через обход ограничений провайдера."),{status:403});
  }
- if(path.startsWith("/api/track/")){const tid=decodeURIComponent(path.slice("/api/track/".length));if(tid.startsWith("jamendo:")&&Deno.env.get("AURIX_ENABLE_LEGACY_PROVIDERS")!=="true")throw Object.assign(new Error("Резервные музыкальные источники сохранены, но пока отключены."),{status:403});if(tid.startsWith("audius:")){const rows=await audiusRequest("/tracks/"+encodeURIComponent(tid.slice(7)));const item=Array.isArray(rows)?rows[0]:rows;return{track:audiusTrack(item),fallback:true};}if(tid.startsWith("jamendo:")){const rows=await jamendoRequest("/tracks/?id="+encodeURIComponent(tid.slice(8))+"&limit=1&imagesize=500&audioformat=mp32&include=licenses");const item=rows[0];return{track:item?jamendoTrack(item):null,fallback:true};}const rows=await ym("/tracks/"+encodeURIComponent(tid),token);const item=Array.isArray(rows)?rows[0]:rows;return{track:track(item),fallback:false};}
+
+ if(path.startsWith("/api/track/")){const tid=decodeURIComponent(path.slice("/api/track/".length));if(tid.startsWith("jamendo:")&&Deno.env.get("AURIX_ENABLE_LEGACY_PROVIDERS")!=="true")throw Object.assign(new Error("Резервные музыкальные источники сохранены, но пока отключены."),{status:403});if(tid.startsWith("audius:"))throw Object.assign(new Error("Audius сохранён как резервный код, но каталог отключён."),{status:403});if(tid.startsWith("jamendo:")){const rows=await jamendoRequest("/tracks/?id="+encodeURIComponent(tid.slice(8))+"&limit=1&imagesize=500&audioformat=mp32&include=licenses");const item=rows[0];return{track:item?jamendoTrack(item):null,fallback:true};}const rows=await ym("/tracks/"+encodeURIComponent(tid),token);const item=Array.isArray(rows)?rows[0]:rows;return{track:track(item),fallback:false};}
  if(path.startsWith("/api/album/")&&!path.endsWith("/similar")){const aid=decodeURIComponent(path.slice("/api/album/".length));const v=await ym("/albums/"+encodeURIComponent(aid)+"/with-tracks",token);const a=album(v.album??v);const raw=Array.isArray(v.volumes)?v.volumes.flat(Infinity):Array.isArray(v.tracks)?v.tracks:Array.isArray(v.album?.volumes)?v.album.volumes.flat(Infinity):[];const tracks=raw.map((x:any)=>track(x?.track??x)).filter(Boolean);for(const t of tracks){if(!t.coverUri)t.coverUri=a?.coverUri??null;if(!t.albums?.length&&a)t.albums=[a];}return{album:a,tracks,total:tracks.length,fallback:false};}
  if(path.startsWith("/api/artist/")&&!path.endsWith("/tracks")){const aid=decodeURIComponent(path.slice("/api/artist/".length));const v=await ym("/artists/"+encodeURIComponent(aid)+"/brief-info",token);return{artist:artist(v.artist),popularTracks:(v.popularTracks||[]).map(track).filter((x:any)=>x&&x.available),albums:(v.albums||[]).slice(0,24).map(album).filter(Boolean),similarArtists:(v.similarArtists||[]).slice(0,12).map(artist).filter(Boolean)};}
  if(path.startsWith("/api/artist/")&&path.endsWith("/tracks")){const aid=decodeURIComponent(path.slice("/api/artist/".length,-7));const page=Math.max(0,Number(u.searchParams.get("page")||0)),pageSize=Math.min(100,Math.max(1,Number(u.searchParams.get("pageSize")||50)));const v=await ym("/artists/"+encodeURIComponent(aid)+"/tracks?page="+page+"&page-size="+pageSize,token);const items=(v.tracks||v||[]).map(track).filter(Boolean);return{artistId:aid,page,pageSize,tracks:items,pager:v.pager??null,hasMore:items.length===pageSize};}
