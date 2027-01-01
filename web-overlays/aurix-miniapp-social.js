@@ -62,6 +62,9 @@
     addTile("friends", "👥 Друзья", "Заявки и музыкальное окружение");
     addTile("shared_playlists", "🎼 Общие плейлисты", "Создавай и редактируй вместе");
     addTile("promo", "🎟 Промокод", "Применить скидку AURIX");
+    addTile("profile", "👤 Профиль", "Имя и приватность");
+    addTile("artist_follows", "🎤 Исполнители", "Подписки и релизы");
+    addTile("jam_tools", "🎧 Jam Sync", "Синхронизация комнаты");
 
     const panel = node("section", "card aurix-social-panel");
     panel.id = "aurix-social-panel";
@@ -96,6 +99,11 @@
       '<input id="aurix-track-title" maxlength="200" placeholder="Название трека"><input id="aurix-track-artist" maxlength="200" placeholder="Исполнитель">',
       '<button class="aurix-social-button secondary" id="aurix-track-add" type="button">Добавить трек</button></div></div></div>'
     ].join("");
+    panel.insertAdjacentHTML("beforeend", [
+      '<div class="aurix-social-view" id="aurix-profile-view" hidden><div class="muted">Настрой имя и видимость активности.</div><div class="aurix-social-form"><input id="aurix-profile-name" maxlength="64" placeholder="Имя профиля"><select id="aurix-profile-visibility"><option value="private">Приватный</option><option value="friends">Только друзья</option><option value="public">Публичный</option></select><button class="aurix-social-button" id="aurix-profile-save" type="button">Сохранить профиль</button></div><div class="aurix-social-note" id="aurix-profile-note"></div></div>',
+      '<div class="aurix-social-view" id="aurix-artists-view" hidden><div class="muted">Подписки сохраняются в аккаунте. Доставка push-уведомлений о релизах ещё требует отдельного сервиса доставки.</div><div class="aurix-social-form"><input id="aurix-artist-id" maxlength="128" placeholder="ID исполнителя Яндекс Музыки"><input id="aurix-artist-name" maxlength="200" placeholder="Имя исполнителя"><button class="aurix-social-button" id="aurix-artist-follow" type="button">Подписаться</button></div><div class="aurix-social-note" id="aurix-artists-note"></div><div id="aurix-artists-list" class="aurix-social-list"></div></div>',
+      '<div class="aurix-social-view" id="aurix-jam-view" hidden><div class="muted">Ведущий комнаты может отправлять состояние трека и позиции. Участники могут читать текущее состояние. Для автоматической синхронизации клиентов потребуется realtime-подписка.</div><div class="aurix-social-form"><input id="aurix-jam-room" maxlength="36" placeholder="ID Jam-комнаты"><button class="aurix-social-button secondary" id="aurix-jam-state" type="button">Получить состояние</button><input id="aurix-jam-track" maxlength="128" placeholder="ID текущего трека"><input id="aurix-jam-position" type="number" min="0" max="86400000" value="0" placeholder="Позиция, мс"><select id="aurix-jam-playing"><option value="true">Воспроизведение</option><option value="false">Пауза</option></select><button class="aurix-social-button" id="aurix-jam-sync" type="button">Синхронизировать</button><button class="aurix-social-button danger" id="aurix-jam-close" type="button">Закрыть Jam</button></div><div class="aurix-social-note" id="aurix-jam-note"></div></div>'
+    ].join(""));
     grid.insertAdjacentElement("afterend", panel);
 
     let playlistsCache = [];
@@ -111,7 +119,10 @@
       $("aurix-friends-view").hidden = view !== "friends";
       $("aurix-playlists-view").hidden = view !== "shared_playlists";
       $("aurix-promo-view").hidden = view !== "promo";
-      $("aurix-social-title").textContent = view === "friends" ? "Друзья" : view === "promo" ? "Промокод" : "Общие плейлисты";
+      $("aurix-profile-view").hidden = view !== "profile";
+      $("aurix-artists-view").hidden = view !== "artist_follows";
+      $("aurix-jam-view").hidden = view !== "jam_tools";
+      $("aurix-social-title").textContent = ({friends:"Друзья",promo:"Промокод",shared_playlists:"Общие плейлисты",profile:"Профиль",artist_follows:"Исполнители",jam_tools:"Jam Sync"})[view] || "AURIX";
       panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
     };
     $("aurix-social-close").addEventListener("click", () => { panel.hidden = true; });
@@ -207,7 +218,75 @@
         setView(view);
         if (view === "friends") loadFriends();
         else if (view === "shared_playlists") loadPlaylists();
+        else if (view === "profile") loadProfile();
+        else if (view === "artist_follows") loadArtists();
       });
+    });
+
+    async function loadProfile() {
+      try {
+        const data = await api("profile");
+        $("aurix-profile-name").value = data.profile?.display_name || "";
+        $("aurix-profile-visibility").value = data.profile?.activity_visibility || "private";
+        note("aurix-profile-note", "Профиль загружен.");
+      } catch (e) { note("aurix-profile-note", e.message, true); }
+    }
+    $("aurix-profile-save").addEventListener("click", async () => {
+      try {
+        await api("profile", { update: true, display_name: $("aurix-profile-name").value, activity_visibility: $("aurix-profile-visibility").value });
+        note("aurix-profile-note", "Профиль сохранён.");
+      } catch (e) { note("aurix-profile-note", e.message, true); }
+    });
+    async function loadArtists() {
+      try {
+        const data = await api("artist_follows");
+        const list = $("aurix-artists-list"); list.replaceChildren();
+        const rows = data.artists || [];
+        if (!rows.length) list.appendChild(node("p", "muted", "Пока нет подписок."));
+        rows.forEach((artist) => {
+          const row = node("div", "aurix-social-row");
+          const meta = node("div", "aurix-social-meta");
+          meta.append(node("strong", "", artist.artist_name), node("small", "", artist.artist_id));
+          const remove = node("button", "aurix-social-button danger", "Отписаться");
+          remove.type = "button";
+          remove.addEventListener("click", async () => {
+            try { await api("artist_unfollow", { artist_id: artist.artist_id, artist_name: artist.artist_name }); await loadArtists(); }
+            catch (e) { note("aurix-artists-note", e.message, true); }
+          });
+          row.append(meta, remove); list.appendChild(row);
+        });
+        note("aurix-artists-note", "Подписок: " + rows.length);
+      } catch (e) { note("aurix-artists-note", e.message, true); }
+    }
+    $("aurix-artist-follow").addEventListener("click", async () => {
+      try {
+        await api("artist_follow", { artist_id: $("aurix-artist-id").value, artist_name: $("aurix-artist-name").value });
+        $("aurix-artist-id").value = ""; $("aurix-artist-name").value = "";
+        note("aurix-artists-note", "Подписка сохранена.");
+        await loadArtists();
+      } catch (e) { note("aurix-artists-note", e.message, true); }
+    });
+    $("aurix-jam-state").addEventListener("click", async () => {
+      try {
+        const data = await api("jam_state", { room_id: $("aurix-jam-room").value });
+        const room = data.room || {};
+        $("aurix-jam-track").value = room.current_track_id || "";
+        $("aurix-jam-position").value = room.playback_position_ms || 0;
+        $("aurix-jam-playing").value = String(!!room.is_playing);
+        note("aurix-jam-note", (data.is_host ? "Ты ведущий. " : "Ты участник. ") + (room.is_playing ? "Играет" : "Пауза") + " · " + (room.current_track_id || "трек не выбран"));
+      } catch (e) { note("aurix-jam-note", e.message, true); }
+    });
+    $("aurix-jam-sync").addEventListener("click", async () => {
+      try {
+        await api("jam_sync", { room_id: $("aurix-jam-room").value, track_id: $("aurix-jam-track").value, position_ms: Number($("aurix-jam-position").value), is_playing: $("aurix-jam-playing").value === "true" });
+        note("aurix-jam-note", "Состояние Jam сохранено на сервере.");
+      } catch (e) { note("aurix-jam-note", e.message, true); }
+    });
+    $("aurix-jam-close").addEventListener("click", async () => {
+      try {
+        await api("close_jam", { room_id: $("aurix-jam-room").value });
+        note("aurix-jam-note", "Jam-комната закрыта.");
+      } catch (e) { note("aurix-jam-note", e.message, true); }
     });
 
     $("aurix-promo-apply").addEventListener("click", async () => {
