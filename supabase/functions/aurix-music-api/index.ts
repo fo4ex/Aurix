@@ -6,6 +6,17 @@ const id=v=>v==null?"":String(v);
 const artist=v=>v&&v.id!=null&&v.name?{id:id(v.id),name:v.name,coverUri:v.cover?.uri??v.coverUri??null,genres:v.genres||[]}:null;
 const album=v=>v&&v.id!=null?{id:id(v.id),title:v.title||"Без названия",year:v.year??null,genre:v.genre??null,coverUri:v.coverUri??v.cover?.uri??v.ogImage??null,trackCount:v.trackCount??null,artists:(v.artists||[]).map(artist).filter(Boolean),version:v.version??null}:null;
 const track=v=>{if(!v||v.id==null)return null;const a=(v.albums||[]).map(album).filter(Boolean);return{id:id(v.id),title:v.title||"Без названия",version:v.version??null,durationMs:Number(v.durationMs||0),coverUri:v.coverUri??v.ogImage??a[0]?.coverUri??null,artists:(v.artists||[]).map(artist).filter(Boolean),albums:a,available:v.available!==false,explicit:v.contentWarning==="explicit",liked:false,offline:false,chartPosition:null,chartProgress:null};};
+async function yandexIdInfo(token:string){
+ const clean=String(token||"").replace(/^\s*(OAuth|Bearer)\s+/i,"").trim();
+ if(!clean)throw Object.assign(new Error("Yandex OAuth token is missing"),{status:401});
+ const response=await fetch("https://login.yandex.ru/info?format=json",{headers:{authorization:"OAuth "+clean,accept:"application/json"},signal:AbortSignal.timeout(12000)});
+ const raw=await response.text();
+ if(!response.ok)throw Object.assign(new Error("Yandex ID HTTP "+response.status),{status:response.status,providerStatus:response.status});
+ let profile:any;
+ try{profile=JSON.parse(raw);}catch{throw Object.assign(new Error("Yandex ID returned an invalid profile"),{status:502});}
+ if(!profile||(!profile.id&&!profile.uid)||!profile.login)throw Object.assign(new Error("Yandex ID did not confirm this account"),{status:401});
+ return{authenticated:true,uid:String(profile.id??profile.uid),login:String(profile.login),displayName:profile.display_name||profile.real_name||profile.login,email:profile.default_email||profile.email||null,avatarId:profile.default_avatar_id||null,hasPlus:null,identityProvider:"yandex_id",musicProfileAvailable:null};
+}
 async function ym(path,token,method="GET",body){const h={"accept":"application/json","x-yandex-music-client":"YandexMusicDesktopAppWindows/5.86.0","x-yandex-music-frontend":"new","accept-language":"ru"};if(token)h.authorization="OAuth "+String(token).replace(/^\s*(OAuth|Bearer)\s+/i,"");if(body)h["content-type"]="application/x-www-form-urlencoded";const r=await fetch(API+path,{method,headers:h,body,signal:AbortSignal.timeout(18000)});const t=await r.text();if(!r.ok){let detail="";try{const e=JSON.parse(t);const raw=e.message??e.error??e.description??e.status??e;detail=typeof raw==="string"?raw:JSON.stringify(raw);}catch{detail=t.replace(/<[^>]*>/g," ").replace(/\s+/g," ").slice(0,240);}detail=detail.replace(/(OAuth|Bearer)\s+\S+/gi,"$1 [redacted]").slice(0,240);throw Object.assign(new Error("Yandex Music HTTP "+r.status+(detail?": "+detail:"")),{status:r.status,providerStatus:r.status,providerDetail:detail});}const j=t?JSON.parse(t):{};return j.result??j;}
 
 const AUDIUS_API="https://api.audius.co/v1";
@@ -194,9 +205,22 @@ async function run(path,u,token,body,method="GET"){
  if(path==="/api/health")return{ok:true,service:"aurix-music-api"};
  if(path==="/api/auth/yandex/status")return{configured:!!(Deno.env.get("AURIX_YANDEX_OAUTH_ID")&&Deno.env.get("AURIX_YANDEX_OAUTH_SECRET")),provider:"yandex"};
  if(path==="/api/auth/yandex/start"&&method==="POST")return await yandexOAuthStart(body);
- if(path==="/api/auth/token"){const t=String(body.token||"").replace(/^\s*(OAuth|Bearer)\s+/i,"");const a=await ym("/account/about",t);const p=a.account??a;if(!p.uid)throw Object.assign(new Error("Yandex account check failed"),{status:401});return{ok:true,account:{authenticated:true,uid:p.uid,login:p.login||null,displayName:p.displayName||p.fullName||p.login||null,email:p.defaultEmail||null,hasPlus:!!a.hasPlus}};}
+ if(path==="/api/auth/token"){
+  const accessToken=String(body.token||"");
+  const profile=await yandexIdInfo(accessToken);
+  try{const music=await ym("/account/about",accessToken),p=music.account??music;profile.musicProfileAvailable=!!p.uid;if(p.uid!=null)profile.hasPlus=!!music.hasPlus;}
+  catch(error){profile.musicProfileAvailable=false;profile.musicProfileError=Number(error?.providerStatus||error?.status||0)===451?"region_restricted":"temporarily_unavailable";}
+  return{ok:true,account:profile};
+ }
  if(path==="/api/auth/logout")return{ok:true};
- if(path==="/api/bootstrap"||path==="/api/account"){if(!token)return{account:{authenticated:false},settings:{},likedIds:[],likedAlbumIds:[],likedArtistIds:[],offlineTracks:[],searchHistory:[],activeDownloads:[],playbackState:null,cacheStats:{tracks:0,covers:0}};const a=await ym("/account/about",token),p=a.account??a;return{account:{authenticated:!!p.uid,uid:p.uid,login:p.login||null,displayName:p.displayName||p.fullName||p.login||null,hasPlus:!!a.hasPlus},settings:{},likedIds:[],likedAlbumIds:[],likedArtistIds:[],offlineTracks:[],searchHistory:[],activeDownloads:[],playbackState:null,cacheStats:{tracks:0,covers:0}};}
+ if(path==="/api/bootstrap"||path==="/api/account"){
+  const empty={settings:{},likedIds:[],likedAlbumIds:[],likedArtistIds:[],offlineTracks:[],searchHistory:[],activeDownloads:[],playbackState:null,cacheStats:{tracks:0,covers:0}};
+  if(!token)return{...empty,account:{authenticated:false}};
+  const profile=await yandexIdInfo(token);
+  try{const music=await ym("/account/about",token),p=music.account??music;profile.musicProfileAvailable=!!p.uid;if(p.uid!=null)profile.hasPlus=!!music.hasPlus;}
+  catch(error){profile.musicProfileAvailable=false;profile.musicProfileError=Number(error?.providerStatus||error?.status||0)===451?"region_restricted":"temporarily_unavailable";}
+  return{...empty,account:profile};
+ }
  if(path==="/api/collection"){
   const empty={likedTracks:[],totalLikedCount:0,likedHasMore:false,playlists:[],likedAlbums:[],likedArtists:[],history:[],offlineTracks:[]};
   if(u.searchParams.get("cached")==="1"||!token)return empty;
