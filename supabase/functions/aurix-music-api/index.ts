@@ -338,7 +338,7 @@ async function run(path,u,token,body,method="GET"){
    if(status===451||status===403||status===429||status>=500){
     const queries=["Uzbek pop","Central Asian music","pop hits","electronic music"];
     const batches=await Promise.all(queries.map(q=>audiusSearch(q,12).catch(()=>[])));
-    const chartTracks=uniqueTracks(batches.flat()).filter((t:any)=>t&&t.streamable===true&&t.downloadable!==false).slice(0,36).map((t:any,i)=>({...t,chartPosition:i+1}));
+    const chartTracks=uniqueTracks(batches.flat()).filter((t:any)=>t&&t.streamable===true).slice(0,36).map((t:any,i)=>({...t,chartPosition:i+1}));
     return{chartTitle:"Резервная подборка AURIX",chartTracks,newReleases:[],personalPlaylists:[],vibeTracks:[],vibeSessionId:null,vibeBatchId:null,vibePromoBan:false,partial:true,fallback:true,sources:chartTracks.length?["audius"]:[],providerNotice:"Яндекс Музыка временно вернула отказ "+status+". Показаны доступные резервные треки Audius."};
    }
    throw failure||new Error("Яндекс Музыка временно недоступна.");
