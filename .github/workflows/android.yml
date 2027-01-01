@@ -61,6 +61,14 @@ jobs:
           unzip -q "$ARCHIVE" -d extracted
           find extracted -maxdepth 5 -type f | head -n 200
 
+      - name: Upload extracted Android source for UI parity review
+        uses: actions/upload-artifact@v4
+        with:
+          name: AURIX-Android-source-review
+          path: extracted/
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Keep Android auth in persistent native storage
         shell: bash
         run: |
