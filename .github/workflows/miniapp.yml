@@ -132,7 +132,7 @@ jobs:
           cat > public/miniapp/aurix-miniapp-api-bridge.js <<'JS'
           (() => {
             "use strict";
-            const base = String(window.AURIX_SUPABASE_URL || "").replace(/\\/$/, "") + "/functions/v1/aurix-music-api";
+            const base = String(window.AURIX_SUPABASE_URL || "").replace(/\/$/, "") + "/functions/v1/aurix-music-api";
             const key = window.AURIX_SUPABASE_ANON_KEY || "";
             const nativeFetch = window.fetch.bind(window);
             window.fetch = (input, init = {}) => {
