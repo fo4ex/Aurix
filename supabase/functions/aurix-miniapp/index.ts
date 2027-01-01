@@ -206,6 +206,62 @@ Deno.serve(async(req)=>{
    await writeRest("aurix_shared_playlist_members","POST",{playlist_id:playlistId,user_id:target,role},"resolution=merge-duplicates,return=minimal");
    return reply({invited:true});
   }
+  if(action==="profile"){
+   if(body.update===true){
+    const displayName=String(body.display_name??tgUser.first_name??"AURIX User").trim().slice(0,64)||"AURIX User";
+    const visibility=String(body.activity_visibility??"private");
+    if(!["private","friends","public"].includes(visibility))return reply({error:"Некорректная видимость профиля."},400);
+    const rows=await writeRest("aurix_profiles","POST",{user_id:userId,display_name:displayName,activity_visibility:visibility,updated_at:new Date().toISOString()},"resolution=merge-duplicates,return=representation");
+    return reply({updated:true,profile:rows?.[0]??null});
+   }
+   const rows=await rest("aurix_profiles?user_id=eq."+userId+"&select=user_id,display_name,activity_visibility,created_at,updated_at&limit=1");
+   return reply({profile:rows[0]??{user_id:userId,display_name:tgUser.first_name||"AURIX User",activity_visibility:"private"}});
+  }
+  if(action==="artist_follows"){
+   const rows=await rest("aurix_artist_follows?user_id=eq."+userId+"&select=artist_id,artist_name,followed_at&order=followed_at.desc&limit=500");
+   return reply({artists:rows});
+  }
+  if(action==="artist_follow"||action==="artist_unfollow"){
+   const artistId=String(body.artist_id??"").trim().slice(0,128),artistName=String(body.artist_name??"").trim().slice(0,200);
+   if(!artistId||!artistName)return reply({error:"Не хватает ID или имени исполнителя."},400);
+   if(action==="artist_follow"){
+    await writeRest("aurix_artist_follows","POST",{user_id:userId,artist_id:artistId,artist_name:artistName},"resolution=merge-duplicates,return=minimal");
+    await writeRest("aurix_release_notifications","POST",{user_id:userId,artist_id:artistId,artist_name:artistName,enabled:true},"resolution=merge-duplicates,return=minimal");
+    return reply({following:true,release_notifications:true});
+   }
+   await writeRest("aurix_artist_follows?user_id=eq."+userId+"&artist_id=eq."+encodeURIComponent(artistId),"DELETE",undefined,"return=minimal");
+   await writeRest("aurix_release_notifications?user_id=eq."+userId+"&artist_id=eq."+encodeURIComponent(artistId),"DELETE",undefined,"return=minimal");
+   return reply({following:false});
+  }
+  if(action==="release_notifications"){
+   const rows=await rest("aurix_release_notifications?user_id=eq."+userId+"&select=artist_id,artist_name,enabled&order=created_at.desc&limit=500");
+   return reply({notifications:rows,note:"Настройки подписок на релизы сохранены. Push-доставка требует отдельного worker и токенов устройств."});
+  }
+  if(action==="jam_state"){
+   const roomId=String(body.room_id??"");
+   if(!/^[0-9a-f-]{36}$/i.test(roomId))return reply({error:"Некорректная Jam-комната."},400);
+   const membership=await rest("aurix_jam_members?room_id=eq."+encodeURIComponent(roomId)+"&user_id=eq."+userId+"&select=room_id&limit=1");
+   const room=await rest("aurix_jam_rooms?id=eq."+encodeURIComponent(roomId)+"&is_active=eq.true&select=id,title,host_id,current_track_id,playback_position_ms,is_playing,updated_at&limit=1");
+   if(!room.length||(!membership.length&&room[0].host_id!==userId))return reply({error:"Нет доступа к этой Jam-комнате."},403);
+   return reply({room:room[0],is_host:room[0].host_id===userId});
+  }
+  if(action==="jam_sync"){
+   const roomId=String(body.room_id??""),trackId=String(body.track_id??"").trim().slice(0,128);
+   const position=Math.max(0,Math.min(86400000,Math.floor(Number(body.position_ms)||0)));
+   if(!/^[0-9a-f-]{36}$/i.test(roomId))return reply({error:"Некорректная Jam-комната."},400);
+   const owned=await rest("aurix_jam_rooms?id=eq."+encodeURIComponent(roomId)+"&host_id=eq."+userId+"&is_active=eq.true&select=id&limit=1");
+   if(!owned.length)return reply({error:"Синхронизировать воспроизведение может только ведущий Jam."},403);
+   await writeRest("aurix_jam_rooms?id=eq."+encodeURIComponent(roomId),"PATCH",{current_track_id:trackId||null,playback_position_ms:position,is_playing:body.is_playing===true,updated_at:new Date().toISOString()},"return=minimal");
+   return reply({synced:true});
+  }
+  if(action==="close_jam"){
+   const roomId=String(body.room_id??"");
+   if(!/^[0-9a-f-]{36}$/i.test(roomId))return reply({error:"Некорректная Jam-комната."},400);
+   const owned=await rest("aurix_jam_rooms?id=eq."+encodeURIComponent(roomId)+"&host_id=eq."+userId+"&is_active=eq.true&select=id&limit=1");
+   if(!owned.length)return reply({error:"Закрыть Jam может только ведущий."},403);
+   await writeRest("aurix_jam_rooms?id=eq."+encodeURIComponent(roomId),"PATCH",{is_active:false,is_playing:false,updated_at:new Date().toISOString()},"return=minimal");
+   return reply({closed:true});
+  }
   if(action==="owner_summary"){
    if(!owner)return reply({error:"Owner access required"},403);
    const active=await rest("aurix_subscriptions?status=eq.active&select=user_id,plan,current_period_end&limit=200");
