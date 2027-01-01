@@ -1,3 +1,4 @@
+# AURIX Android release build
 name: Build AURIX Android APK
 
 on:
