@@ -45,6 +45,7 @@ script_anchor = '  <script src="/aurix-subscriptions.js"></script>'
 if "AURIX_VISUAL_SYSTEM_V1" not in html:
     if script_anchor not in html: raise SystemExit("AURIX script insertion point not found")
     html = html.replace(script_anchor, script_anchor + "\n" + controller, 1)
+html = html.replace('<span class="aurix-plan-price">1999 ⭐</span>', '<span class="aurix-plan-price">999 / 1500 ⭐</span>')
 html = html.replace("<p>Базовые возможности приложения. Возможна реклама.</p>", "<p>Яндекс Музыка, поиск, любимые треки, плейлисты, история, очередь, мини-плеер и базовые темы.</p>")
 html = html.replace("<p>Без рекламы AURIX и дополнительные функции подписки после их подключения.</p>", "<p>Premium Themes, Animated Covers, Ultra Equalizer, Smart Mix, Crossfade, Sleep Timer, Listening Stats, Custom Player, Lyrics Design, Visualizer, Wrapped и AI DJ.</p>")
 html = html.replace("<p>Пожизненный доступ к Premium-функциям AURIX.</p>", "<p>Все возможности Premium навсегда, Lifetime-темы, золотой профиль, особая заставка, значки и будущие Premium-функции.</p>")
