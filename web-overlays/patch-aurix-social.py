@@ -105,4 +105,28 @@ if "window.__aurixApplyConnectHandoff" not in js:
     js = js.replace("  bindEvents();", handoff_bridge + "\n  bindEvents();", 1)
 app.write_text(js, encoding="utf-8")
 styles.write_text(css, encoding="utf-8")
+subs = root / "aurix-subscriptions.js"
+subjs = subs.read_text(encoding="utf-8")
+subjs = subjs.replace('let currentPeriodEnd = null;', 'let currentPeriodEnd = null;\\n  let lifetimePrice = 999;')
+subjs = subjs.replace('$("aurix-lifetime-status").textContent = lifetime ? "Активен навсегда" : "1999 Telegram Stars";', '$("aurix-lifetime-status").textContent = lifetime ? "Активен навсегда" : "Первые 10 — 999 ⭐, затем 1500 ⭐";')
+subjs = subjs.replace('lifetimeButton.textContent = lifetime ? "Lifetime активен" : "Купить за 1999 ⭐";', 'lifetimeButton.textContent = lifetime ? "Lifetime активен" : "Купить за " + lifetimePrice + " ⭐";')
+subjs = subjs.replace('Lifetime — 1999 ⭐ навсегда.', 'Lifetime — первые 10 покупок 999 ⭐, затем 1500 ⭐.')
+subjs = subjs.replace('  setPlan("free", false, null);', '''  setPlan("free", false, null);
+  async function refreshLifetimePrice() {
+    try {
+      if (!window.aurixSupabase) return;
+      const { data, error } = await window.aurixSupabase.rpc("aurix_lifetime_price_quote");
+      if (!error && [999, 1500].includes(Number(data))) {
+        lifetimePrice = Number(data);
+        if (currentPlan === "free") {
+          const button = $("aurix-lifetime-request");
+          if (button) button.textContent = "Купить за " + lifetimePrice + " ⭐";
+        }
+      }
+    } catch (_) {}
+  }
+  refreshLifetimePrice();''')
+subs.write_text(subjs, encoding="utf-8")
+if '1999 Telegram Stars' in subjs or 'Купить за 1999' in subjs:
+    raise SystemExit("Old Lifetime price text remains in subscription UI")
 print("AURIX Social UI injected.")
