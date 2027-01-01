@@ -85,6 +85,20 @@ async function regionalCatalog(){
 
 const YANDEX_OAUTH_CALLBACK = "https://jozhrylhbjcvltjtvipv.supabase.co/functions/v1/aurix-music-api?path=%2Fapi%2Fauth%2Fyandex%2Fcallback";
 const YANDEX_OAUTH_RETURN = "https://fo4ex.github.io/Aurix/";
+const YANDEX_OAUTH_RETURN_BASES = [YANDEX_OAUTH_RETURN, "https://fo4ex.github.io/Aurix/miniapp/"];
+function isAllowedYandexOAuthReturn(value:string, nonce:string){
+ try{
+  const candidate=new URL(value);
+  if(candidate.hash)return false;
+  const allowed=YANDEX_OAUTH_RETURN_BASES.some(base=>{
+   const parsed=new URL(base);
+   return candidate.origin===parsed.origin&&candidate.pathname===parsed.pathname;
+  });
+  if(!allowed)return false;
+  const entries=Array.from(candidate.searchParams.entries());
+  return entries.length===0||(entries.length===1&&entries[0][0]==="aurix_oauth_state"&&entries[0][1]===nonce);
+ }catch{return false;}
+}
 const enc64 = (bytes:Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/=/g,"").replace(/\+/g,"-").replace(/\//g,"_");
 const dec64 = (value:string) => Uint8Array.from(atob(value.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-value.length%4)%4)),c=>c.charCodeAt(0));
 async function oauthCipherKey(secret:string){
@@ -98,7 +112,7 @@ async function yandexOAuthStart(body:any){
  if(!/^[A-Za-z0-9_-]{43,128}$/.test(verifier)||!/^[A-Za-z0-9_-]{20,100}$/.test(nonce))throw Object.assign(new Error("Invalid OAuth PKCE parameters."),{status:400});
  const challenge=enc64(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier))));
  const iv=crypto.getRandomValues(new Uint8Array(12));
- const requestedReturn=String(body.returnTo||YANDEX_OAUTH_RETURN);const allowedReturns=new Set([YANDEX_OAUTH_RETURN,"https://fo4ex.github.io/Aurix/miniapp/"]);if(!allowedReturns.has(requestedReturn))throw Object.assign(new Error("Invalid OAuth return URL."),{status:400});
+ const requestedReturn=String(body.returnTo||YANDEX_OAUTH_RETURN);if(!isAllowedYandexOAuthReturn(requestedReturn,nonce))throw Object.assign(new Error("Invalid OAuth return URL or state."),{status:400});
  const payload=new TextEncoder().encode(JSON.stringify({v:1,ts:Date.now(),nonce,verifier,returnTo:requestedReturn}));
  const cipher=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},await oauthCipherKey(secret),payload));
  const packed=new Uint8Array(iv.length+cipher.length);packed.set(iv);packed.set(cipher,iv.length);
@@ -134,8 +148,9 @@ async function yandexOAuthCallback(route:URL){
   const data=JSON.parse(new TextDecoder().decode(plain));
   nonce=String(data.nonce||"");
   const requestedReturn=String(data.returnTo||YANDEX_OAUTH_RETURN);
-  if([YANDEX_OAUTH_RETURN,"https://fo4ex.github.io/Aurix/miniapp/"].includes(requestedReturn))oauthReturn=requestedReturn;
   if(data.v!==1||!nonce||Date.now()-Number(data.ts)>10*60*1000||Date.now()<Number(data.ts))throw new Error("OAuth state expired. Please try again.");
+  if(!isAllowedYandexOAuthReturn(requestedReturn,nonce))throw new Error("OAuth return URL or state is invalid.");
+  oauthReturn=requestedReturn;
   const form=new URLSearchParams({grant_type:"authorization_code",code,client_id:clientId,client_secret:secret,redirect_uri:YANDEX_OAUTH_CALLBACK,code_verifier:String(data.verifier||"")});
   const response=await fetch("https://oauth.yandex.ru/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded","accept":"application/json"},body:form,signal:AbortSignal.timeout(15000)});
   const result=await response.json().catch(()=>({}));
