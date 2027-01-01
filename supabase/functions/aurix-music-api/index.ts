@@ -6,7 +6,7 @@ const id=v=>v==null?"":String(v);
 const artist=v=>v&&v.id!=null&&v.name?{id:id(v.id),name:v.name,coverUri:v.cover?.uri??v.coverUri??null,genres:v.genres||[]}:null;
 const album=v=>v&&v.id!=null?{id:id(v.id),title:v.title||"Без названия",year:v.year??null,genre:v.genre??null,coverUri:v.coverUri??v.cover?.uri??v.ogImage??null,trackCount:v.trackCount??null,artists:(v.artists||[]).map(artist).filter(Boolean),version:v.version??null}:null;
 const track=v=>{if(!v||v.id==null)return null;const a=(v.albums||[]).map(album).filter(Boolean);return{id:id(v.id),title:v.title||"Без названия",version:v.version??null,durationMs:Number(v.durationMs||0),coverUri:v.coverUri??v.ogImage??a[0]?.coverUri??null,artists:(v.artists||[]).map(artist).filter(Boolean),albums:a,available:v.available!==false,explicit:v.contentWarning==="explicit",liked:false,offline:false,chartPosition:null,chartProgress:null};};
-async function yandexIdInfo(token:string){
+async function yandexIdInfo(token:string):Promise<any>{
  const clean=String(token||"").replace(/^\s*(OAuth|Bearer)\s+/i,"").trim();
  if(!clean)throw Object.assign(new Error("Yandex OAuth token is missing"),{status:401});
  const response=await fetch("https://login.yandex.ru/info?format=json",{headers:{authorization:"OAuth "+clean,accept:"application/json"},signal:AbortSignal.timeout(12000)});
