@@ -92,7 +92,45 @@ if tag not in html:
     html = html.replace("</body>", tag + "\n</body>", 1)
 index.write_text(html, encoding="utf-8")
 
-handoff_bridge = "window.__aurixGetConnectState = function () {\n  const queue = (state.queue || []).slice(Math.max(0, state.queueIndex), Math.max(0, state.queueIndex) + 100).map(t => ({\n    id: String(t.id || \"\"), title: String(t.title || \"\"), artist: Array.isArray(t.artists) ? t.artists.map(a => a?.name).filter(Boolean).join(\", \") : String(t.artist || \"\")\n  })).filter(t => t.id && t.title);\n  return { track_id: String(state.currentTrack?.id || \"\"), position_ms: Math.max(0, Math.floor(state.positionMs || 0)), is_playing: state.isPlaying === true, queue };\n};\nwindow.__aurixPlayRecommendationQueue = async function (items) {\n  const tracks = (Array.isArray(items) ? items : []).map(t => ({ id: String(t.track_id || t.id || \"\"), title: String(t.title || \"Трек\"), artists: [{ name: String(t.artist || \"\") }], durationMs: 0, coverUri: t.cover_url || null })).filter(t => t.id);\n  if (!tracks.length) throw new Error(\"В истории пока недостаточно треков для AI DJ.\");\n  await playQueue(tracks, 0, { source: \"AURIX AI DJ\" });\n  return true;\n};\nwindow.__aurixApplyJamState = async function (payload) {\n  const trackId = String(payload?.track_id || "");\n  if (!trackId) return false;\n  const currentId = String(state.currentTrack?.id || "");\n  if (currentId !== trackId) {\n    await playQueue([{ id: trackId, title: "AURIX Jam", artists: [], durationMs: 0, coverUri: null }], 0, { source: "AURIX Jam" });\n  } else {\n    const remote = Math.max(0, Number(payload.position_ms || 0));\n    const local = Math.max(0, Number(state.positionMs || 0));\n    if (Math.abs(remote - local) > 2500) seekToMs(remote);\n  }\n  const shouldPlay = payload.is_playing === true;\n  if (shouldPlay && !state.isPlaying) togglePlayPause();\n  if (!shouldPlay && state.isPlaying) togglePlayPause();\n  return true;\n};\nwindow.__aurixApplyConnectHandoff = async function (payload) {\n  const source = Array.isArray(payload?.queue) ? payload.queue : [];\n  const tracks = source.map(t => ({ id: String(t.id || \"\"), title: String(t.title || \"Трек\"), artists: [{ name: String(t.artist || \"\") }], durationMs: 0, coverUri: null })).filter(t => t.id);\n  if (!tracks.length && payload?.track_id) tracks.push({ id: String(payload.track_id), title: \"Продолжение воспроизведения\", artists: [], durationMs: 0, coverUri: null });\n  if (!tracks.length) throw new Error(\"Передача не содержит треков.\");\n  await playQueue(tracks, 0, { source: \"AURIX Connect\" });\n  const pos = Math.max(0, Number(payload.position_ms || 0));\n  if (pos > 0) setTimeout(() => seekToMs(pos), 850);\n  if (payload.is_playing !== true) setTimeout(() => { if (state.isPlaying) togglePlayPause(); }, 1100);\n  return true;\n};"
+handoff_bridge = r"""window.__aurixGetConnectState = function () {
+  const queue = (state.queue || []).slice(Math.max(0, state.queueIndex), Math.max(0, state.queueIndex) + 100).map(t => ({
+    id: String(t.id || ""), title: String(t.title || ""), artist: Array.isArray(t.artists) ? t.artists.map(a => a?.name).filter(Boolean).join(", ") : String(t.artist || "")
+  })).filter(t => t.id && t.title);
+  return { track_id: String(state.currentTrack?.id || ""), position_ms: Math.max(0, Math.floor(state.positionMs || 0)), is_playing: state.isPlaying === true, queue };
+};
+window.__aurixPlayRecommendationQueue = async function (items) {
+  const tracks = (Array.isArray(items) ? items : []).map(t => ({ id: String(t.track_id || t.id || ""), title: String(t.title || "Трек"), artists: [{ name: String(t.artist || "") }], durationMs: 0, coverUri: t.cover_url || null })).filter(t => t.id);
+  if (!tracks.length) throw new Error("В истории пока недостаточно треков для AI DJ.");
+  await playQueue(tracks, 0, { source: "AURIX AI DJ" });
+  return true;
+};
+window.__aurixApplyJamState = async function (payload) {
+  const trackId = String(payload?.track_id || "");
+  if (!trackId) return false;
+  const currentId = String(state.currentTrack?.id || "");
+  if (currentId !== trackId) {
+    await playQueue([{ id: trackId, title: "AURIX Jam", artists: [], durationMs: 0, coverUri: null }], 0, { source: "AURIX Jam" });
+  } else {
+    const remote = Math.max(0, Number(payload.position_ms || 0));
+    const local = Math.max(0, Number(state.positionMs || 0));
+    if (Math.abs(remote - local) > 2500) seekToMs(remote);
+  }
+  const shouldPlay = payload.is_playing === true;
+  if (shouldPlay && !state.isPlaying) togglePlayPause();
+  if (!shouldPlay && state.isPlaying) togglePlayPause();
+  return true;
+};
+window.__aurixApplyConnectHandoff = async function (payload) {
+  const source = Array.isArray(payload?.queue) ? payload.queue : [];
+  const tracks = source.map(t => ({ id: String(t.id || ""), title: String(t.title || "Трек"), artists: [{ name: String(t.artist || "") }], durationMs: 0, coverUri: null })).filter(t => t.id);
+  if (!tracks.length && payload?.track_id) tracks.push({ id: String(payload.track_id), title: "Продолжение воспроизведения", artists: [], durationMs: 0, coverUri: null });
+  if (!tracks.length) throw new Error("Передача не содержит треков.");
+  await playQueue(tracks, 0, { source: "AURIX Connect" });
+  const pos = Math.max(0, Number(payload.position_ms || 0));
+  if (pos > 0) setTimeout(() => seekToMs(pos), 850);
+  if (payload.is_playing !== true) setTimeout(() => { if (state.isPlaying) togglePlayPause(); }, 1100);
+  return true;
+};""""
 if "window.__aurixApplyConnectHandoff" not in js:
     if "  bindEvents();" not in js:
         raise SystemExit("AURIX app init marker missing")
