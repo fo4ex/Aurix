@@ -17,12 +17,22 @@ if 'id="view-social"' not in html:
         raise SystemExit("Social view insertion point missing")
     html = html.replace("</main>", social_html + "\\n</main>", 1)
 
-dock = '        </nav>\\n        <div id="dock-drag-lens"'
-button = '            <button class="dock-btn" data-tab="social"><span>👥</span><span>Сообщество</span></button>\\n'
 if 'data-tab="social"' not in html:
-    if dock not in html:
-        raise SystemExit("Social dock insertion point missing")
-    html = html.replace(dock, button + dock, 1)
+    social_button = '            <button class="dock-btn" data-tab="social"><span>👥</span><span>Сообщество</span></button>\\n'
+    premium_pos = html.find('data-tab="premium"')
+    if premium_pos >= 0:
+        button_start = html.rfind('<button', 0, premium_pos)
+        button_end = html.find('</button>', premium_pos)
+        if button_start >= 0 and button_end >= 0:
+            insert_at = button_end + len('</button>')
+            html = html[:insert_at] + '\\n' + social_button + html[insert_at:]
+        else:
+            raise SystemExit("Premium dock button is malformed")
+    else:
+        nav_end = html.find('</nav>')
+        if nav_end < 0:
+            raise SystemExit("Bottom dock navigation closing tag missing")
+        html = html[:nav_end] + social_button + html[nav_end:]
 
 old_tab = 'const TAB_ORDER = ["home", "search", "collection", "premium"]'
 new_tab = 'const TAB_ORDER = ["home", "search", "collection", "premium", "social"]'
