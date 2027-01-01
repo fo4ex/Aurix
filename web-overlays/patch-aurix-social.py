@@ -63,8 +63,8 @@ social_js = r"""(() => {
 })();
 if 'id="view-social"' not in html:
     if "</main>" not in html: raise SystemExit("Social view insertion point missing")
-    html = html.replace("</main>", social_html + "\\n</main>", 1)
-dock = '          </div>\\n        </nav>'
+    html = html.replace("</main>", social_html + "\n</main>", 1)
+dock = '          </div>\n        </nav>'
 button = '''            <button class="dock-btn" data-tab="social"><span>👥</span><span>Сообщество</span></button>
 '''
 if 'data-tab="social"' not in html:
@@ -75,11 +75,11 @@ if 'const TAB_ORDER = ["home", "search", "collection", "premium"]' in js:
 elif 'const TAB_ORDER = ["home", "search", "collection", "premium", "social"]' not in js:
     raise SystemExit("TAB_ORDER marker missing")
 css = css.replace("grid-template-columns:repeat(4,minmax(0,1fr))", "grid-template-columns:repeat(5,minmax(0,1fr))")
-css += "\\n" + social_css
+css += "\n" + social_css
 (root / "aurix-social-ui.js").write_text(social_js, encoding="utf-8")
 tag = '<script src="/aurix-social-ui.js"></script>'
 if tag not in html:
-    html = html.replace("</body>", tag + "\\n</body>", 1)
+    html = html.replace("</body>", tag + "\n</body>", 1)
 index.write_text(html, encoding="utf-8")
 handoff_bridge = r"""
 window.__aurixGetConnectState = function () {
