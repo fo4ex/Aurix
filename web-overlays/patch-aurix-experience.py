@@ -51,12 +51,19 @@ premium = r"""
 </section>
 """
 if 'id="aurix-premium-hub"' not in html:
-    marker = '<section class="aurix-studio-section">'
-    if marker not in html: raise SystemExit("Studio section marker missing")
-    # Place feature hub immediately after the Studio block (before next top-level section).
-    start = html.index(marker)
-    close = html.index('</section>', start) + len('</section>')
-    html = html[:close] + premium + html[close:]
+    # Premium is a real fourth tab in the bottom dock, not a card buried in Studio.
+    premium = premium.replace('<section id="aurix-premium-hub" class="aurix-premium-hub">', '<section id="view-premium" class="tab-view aurix-premium-view"><div id="aurix-premium-hub" class="aurix-premium-hub">', 1)
+    premium = premium.replace('</section>', '</div></section>', 1)
+    if '</main>' not in html: raise SystemExit("Main viewport closing tag missing")
+    html = html.replace('</main>', premium + '\\n</main>', 1)
+    dock_marker = '        </nav>\\n        <div id="dock-drag-lens"'
+    dock_button = '''            <button class="dock-btn" data-tab="premium">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.6 5.3 5.9.9-4.25 4.15 1 5.85L12 16.4l-5.25 2.8 1-5.85L3.5 9.2l5.9-.9L12 3z"/></svg>
+              <span>Premium</span>
+            </button>
+'''
+    if dock_marker not in html: raise SystemExit("Bottom dock insertion point missing")
+    html = html.replace(dock_marker, dock_button + '        </nav>\\n        <div id="dock-drag-lens"', 1)
 
 controller = r"""
 <script>/* AURIX_EXPERIENCE_V2 */
@@ -90,10 +97,10 @@ controller = r"""
  };
  let current='';
  const closeFeature=()=>{feature.hidden=true;};
- const openFeature=id=>{const f=features[id];if(!f)return;current=id;$('aurix-feature-category').textContent=f[0];$('aurix-feature-title').textContent=f[1];$('aurix-feature-description').textContent=f[2];$('aurix-feature-how-text').textContent=f[3];$('aurix-feature-art').style.setProperty('--feature-hue',({themes:275,covers:190,equalizer:145,mix:265,crossfade:32,sleep:220,stats:310,player:205,lyrics:45,visualizer:275,wrapped:185,dj:300}[id]));$('aurix-feature-art').querySelector('.aurix-feature-orb').textContent=f[5];feature.hidden=false;};
+ const openFeature=id=>{const f=features[id];if(!f)return;current=id;const action=$('aurix-feature-action');if(action){action.disabled=false;action.removeAttribute('aria-disabled');action.textContent='Открыть функцию';}$('aurix-feature-category').textContent=f[0];$('aurix-feature-title').textContent=f[1];$('aurix-feature-description').textContent=f[2];$('aurix-feature-how-text').textContent=f[3];$('aurix-feature-art').style.setProperty('--feature-hue',({themes:275,covers:190,equalizer:145,mix:265,crossfade:32,sleep:220,stats:310,player:205,lyrics:45,visualizer:275,wrapped:185,dj:300}[id]));$('aurix-feature-art').querySelector('.aurix-feature-orb').textContent=f[5];feature.hidden=false;};
  $('aurix-feature-back')?.addEventListener('click',closeFeature);
  document.querySelectorAll('[data-aurix-feature]').forEach(b=>b.addEventListener('click',()=>openFeature(b.dataset.aurixFeature)));
- $('aurix-feature-action')?.addEventListener('click',()=>{const f=features[current];if(!f)return;closeFeature();if(f[4]==='equalizer')$('pmenu-eq')?.click();else if(f[4]==='sleep')$('pmenu-sleep')?.click();else if(f[4]==='mix')$('btn-vibe-play')?.click();else if(f[4]==='stats')$('aurix-studio-stats')?.click();else if(f[4]==='theme')$('aurix-studio-theme')?.click();else if(f[4]==='visualizer'){$('aurix-studio-visualizer')?.click();$('btn-vibe-play')?.scrollIntoView({behavior:'smooth',block:'center'});}else if(f[4]==='player')$('mini-player')?.click();else {const toast=$('toast');if(toast){toast.textContent='Эта возможность зависит от доступности источника и будет показана, когда поддержка подключена.';toast.classList.add('show');setTimeout(()=>toast.classList.remove('show'),2600);}}});
+ $('aurix-feature-action')?.addEventListener('click',()=>{const f=features[current];if(!f)return;closeFeature();if(f[4]==='equalizer')$('pmenu-eq')?.click();else if(f[4]==='sleep')$('pmenu-sleep')?.click();else if(f[4]==='mix')$('btn-vibe-play')?.click();else if(f[4]==='stats')$('aurix-studio-stats')?.click();else if(f[4]==='theme')$('aurix-studio-theme')?.click();else if(f[4]==='visualizer'){$('aurix-studio-visualizer')?.click();$('btn-vibe-play')?.scrollIntoView({behavior:'smooth',block:'center'});}else if(f[4]==='player')$('mini-player')?.click();else {const action=$('aurix-feature-action');if(action){action.textContent='Пока не подключено';action.disabled=true;action.setAttribute('aria-disabled','true');}const toast=$('toast');if(toast){toast.textContent='Эта функция ещё не подключена в текущей сборке. Остальные разделы приложения доступны отдельно.';toast.classList.add('show');setTimeout(()=>toast.classList.remove('show'),3000);}}});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeFeature();if(intro&&!intro.hidden)finish();}});
 })();
 </script>
@@ -128,6 +135,7 @@ shader.write_text(sh, encoding="utf-8")
 # Image loading: every broken image receives a single branded fallback; no retry loop.
 app = ui / "app.js"
 js = app.read_text(encoding="utf-8")
+    js = js.replace('const TAB_ORDER = ["home", "search", "collection"];', 'const TAB_ORDER = ["home", "search", "collection", "premium"];')
 old = '''    if (!img.src.includes("/cover-image/") && img.dataset.aurixDirectTried !== "1") return;
     if (img.dataset.aurixFallback) return;
     img.dataset.aurixFallback = "1";
