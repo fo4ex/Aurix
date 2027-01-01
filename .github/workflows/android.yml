@@ -78,6 +78,7 @@ jobs:
           python3 web-overlays/patch-android-auth-persistence.py
           python3 web-overlays/patch-aurix-visual-system.py extracted
           python3 web-overlays/patch-aurix-experience.py
+          python3 web-overlays/patch-aurix-cloud-history.py
           node --check extracted/ui/app.js
           node --check extracted/ui/shader.js
           grep -q 'return isAndroidNative() ? path :' extracted/ui/app.js
