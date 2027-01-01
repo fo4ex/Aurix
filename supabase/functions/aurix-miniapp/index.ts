@@ -53,11 +53,12 @@ Deno.serve(async(req)=>{
  if(!SUPABASE_URL||!SERVICE||!BOT_TOKEN)return reply({error:"Mini App server configuration incomplete"},503);
  try{
   const body=await req.json();const tgUser=await validateInitData(String(body.init_data??""));
+  const owner=!!OWNER_TELEGRAM_ID&&tgUser.id===OWNER_TELEGRAM_ID;
+  if(!owner)return reply({error:"AURIX Mini App доступен только OWNER"},403);
   const userId=await linkedUser(tgUser.id);
-  if(!userId)return reply({authenticated:true,linked:false,telegram_user:tgUser,message:"Сначала привяжите Telegram к аккаунту AURIX в приложении."});
-  const sub=await subscription(userId);const owner=!!OWNER_TELEGRAM_ID&&tgUser.id===OWNER_TELEGRAM_ID;
+  if(!userId)return reply({authenticated:true,linked:false,owner:true,telegram_user:tgUser,message:"Сначала привяжите Telegram к аккаунту OWNER AURIX в приложении."});
   const action=String(body.action??"bootstrap");
-  if(action==="bootstrap")return reply({authenticated:true,linked:true,telegram_user:tgUser,subscription:owner?{plan:"lifetime",status:"active",premium:true}:sub,owner});
+  if(action==="bootstrap")return reply({authenticated:true,linked:true,telegram_user:tgUser,subscription:{plan:"lifetime",status:"active",premium:true},owner:true});
   if(action==="redeem_promo"){
    const code=String(body.code??"").trim().toUpperCase();
    const plan=String(body.plan??"premium");

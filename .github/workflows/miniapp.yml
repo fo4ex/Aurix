@@ -44,6 +44,7 @@ jobs:
           test -f "$ARCHIVE"
           mkdir extracted
           unzip -q "$ARCHIVE" -d extracted
+          python3 web-overlays/patch-aurix-visual-system.py extracted
 
           UI_ROOT="extracted/ui"
           for file in index.html app.js styles.css shader.js supabase-config.js aurix-auth.js aurix-subscriptions.js; do
@@ -201,7 +202,9 @@ jobs:
           app_js.write_text(js, encoding="utf-8")
           print("Telegram Mini App now uses the full Android UI bundle.")
           PY
+          python3 web-overlays/patch-aurix-miniapp-owner-gate.py public/miniapp
           node --check public/app.js
+          node --check public/miniapp/aurix-owner-gate.js
           node --check public/shader.js
           node --check public/aurix-auth.js
           node --check public/aurix-subscriptions.js

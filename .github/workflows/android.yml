@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - feature/aurix-android-visual-system
     paths:
       - ".github/workflows/android.yml"
       - "AURIX-miniapp-social-release-candidate.zip"
@@ -75,6 +76,7 @@ jobs:
           set -euo pipefail
           test -s extracted/ui/app.js
           python3 web-overlays/patch-android-auth-persistence.py
+          python3 web-overlays/patch-aurix-visual-system.py extracted
           node --check extracted/ui/app.js
           grep -q 'return isAndroidNative() ? path :' extracted/ui/app.js
           echo "Android auth now uses Rust auth.json, not port-scoped WebView localStorage."
