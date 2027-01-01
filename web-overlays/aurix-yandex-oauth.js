@@ -19,7 +19,7 @@
     localStorage.removeItem(STATE_KEY);
     history.replaceState(null, "", location.pathname + location.search);
   }
-  async function start() {
+  async function start(returnTo) {
     if (!window.crypto?.getRandomValues || !window.crypto?.subtle) throw new Error("Безопасная авторизация недоступна в этом браузере.");
     const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
     const nonce = b64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -27,7 +27,7 @@
     const response = await fetch(API_BASE + "?path=%2Fapi%2Fauth%2Fyandex%2Fstart", {
       method: "POST",
       headers: { "Content-Type": "application/json", "apikey": window.AURIX_SUPABASE_ANON_KEY || "" },
-      body: JSON.stringify({ verifier, nonce })
+      body: JSON.stringify({ verifier, nonce, returnTo: returnTo || (window.location.origin + window.location.pathname) })
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.authorizeUrl) {
