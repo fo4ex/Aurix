@@ -192,8 +192,22 @@ Deno.serve(async(req)=>{
    for(const h of history){const name=String(h.artist||"Неизвестный исполнитель"),a=artists.get(name)||{artist:name,plays:0,ms:0};a.plays++;a.ms+=Number(h.listened_ms||0);artists.set(name,a);const id=String(h.track_id),t=tracks.get(id)||{track_id:id,title:String(h.title||"Без названия"),artist:name,cover_url:h.cover_url,plays:0,ms:0};t.plays++;t.ms+=Number(h.listened_ms||0);tracks.set(id,t);}
    const topArtists=Array.from(artists.values()).sort((a,b)=>b.ms-a.ms).slice(0,10),topTracks=Array.from(tracks.values()).sort((a,b)=>b.ms-a.ms).slice(0,20);
    if(action==="wrapped")return reply({total_plays:history.length,listening_minutes:Math.round(history.reduce((n:number,x:any)=>n+Number(x.listened_ms||0),0)/60000),top_artists:topArtists,top_tracks:topTracks});
-   if(action==="dj")return reply({generated_from_history:true,queue_seed:topTracks.slice(0,12),suggested_artists:topArtists.slice(0,5).map(x=>x.artist)});
-   return reply({generated_from_history:true,shared_taste:topArtists.slice(0,5),note:"Для сравнения двух пользователей требуется выбрать друга."});
+   if(action==="dj")return reply({generated_from_history:true,queue_seed:topTracks.slice(0,12),suggested_artists:topArtists.slice(0,5).map(x=>x.artist),note:"Это подборка на основе истории, а не отдельная генеративная AI-модель."});
+   const friendId=String(body.friend_user_id??"");
+   if(!friendId){
+    const rows=await rest("aurix_friendships?status=eq.accepted&or=(requester_id.eq."+userId+",addressee_id.eq."+userId+")&select=requester_id,addressee_id&limit=100");
+    return reply({requires_friend:true,friends:rows.map((x:any)=>x.requester_id===userId?x.addressee_id:x.requester_id),note:"Выбери подтверждённого друга для сравнения."});
+   }
+   if(!uuid(friendId)||friendId===userId)return reply({error:"Выбери другого пользователя."},400);
+   const friendship=await rest("aurix_friendships?status=eq.accepted&or=(and(requester_id.eq."+userId+",addressee_id.eq."+friendId+"),and(requester_id.eq."+friendId+",addressee_id.eq."+userId+"))&select=id&limit=1");
+   if(!friendship.length)return reply({error:"Сравнивать музыку можно только с подтверждённым другом."},403);
+   const friendHistory=await rest("aurix_listening_history?user_id=eq."+friendId+"&select=track_id,title,artist,cover_url,listened_ms&order=listened_at.desc&limit=500");
+   const sumArtists=(rows:any[])=>{const map=new Map<string,number>();for(const x of rows){const n=String(x.artist||"Неизвестный исполнитель");map.set(n,(map.get(n)||0)+Number(x.listened_ms||0));}return map;};
+   const mine=sumArtists(history),theirs=sumArtists(friendHistory);
+   const shared=Array.from(mine.keys()).filter(name=>theirs.has(name)).map(name=>({artist:name,your_minutes:Math.round((mine.get(name)||0)/60000),friend_minutes:Math.round((theirs.get(name)||0)/60000)})).sort((a,b)=>Math.min(b.your_minutes,b.friend_minutes)-Math.min(a.your_minutes,a.friend_minutes)).slice(0,10);
+   const mineTracks=new Set(history.map((x:any)=>String(x.track_id)));
+   const sharedTracks=friendHistory.filter((x:any)=>mineTracks.has(String(x.track_id))).slice(0,20).map((x:any)=>({track_id:x.track_id,title:x.title,artist:x.artist}));
+   return reply({generated_from_history:true,your_events:history.length,friend_events:friendHistory.length,shared_artists:shared,shared_tracks:sharedTracks,overlap_artist_count:shared.length,overlap_track_count:sharedTracks.length});
   }
   if(action==="devices")return reply({devices:await rest("aurix_devices?user_id=eq."+userId+"&is_active=eq.true&select=id,device_name,platform,last_seen_at&order=last_seen_at.desc&limit=20")});
   if(action==="owner_summary"){
